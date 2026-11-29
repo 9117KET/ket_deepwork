@@ -8,7 +8,9 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Pinned: `ubuntu-latest` moved to 26.04, which Playwright 1.60 cannot
+    # install Chromium on. Move this when Playwright is upgraded.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       # The app and useWorkLog.test.ts need an absolute Convex URL to start, and
