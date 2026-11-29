@@ -1,7 +1,7 @@
 # Security patch: sign-up email, admin match, one recipient, planner limits
 
 Date: 2026-11-29 · Tier: Patch, handled as Feature for security (flags 2 and 6) · Branch:
-`fix/signup-email-and-planner-caps` (stacked on PR #41's branch) · Status: verify
+`fix/security-signup-email-limits` (from `main`; ships before PR #41, the owner's choice on 2026-11-29) · Status: verify
 
 ## 1. Brief
 
@@ -68,13 +68,13 @@ Flags: 2 (changed functions `plannerDays.upsert`, `upsertMany`, `userSettings.up
 | Signed in | plannerDays write beyond the limits | allow | deny |
 | Server | email to a string that is not one address | sent | refused |
 
-## 5. Evidence (run 2026-11-29, in `.claude/worktrees/sec-2026-11-29`)
+## 5. Evidence (run 2026-11-29, on the branch from `main`)
 
 | Check | Command | Result |
 |---|---|---|
 | Failing test first | `vitest run convex/securityPatch.test.ts` before the fix | failed (modules missing) |
-| Convex tests | `npm run test:convex` | 21 files, 263 tests passed (18 new) |
-| Unit tests | `VITE_CONVEX_URL=https://ci-placeholder.invalid npm test` (as CI sets it) | 30 files, 443 tests passed |
+| Convex tests | `npm run test:convex` | 18 files, 211 tests passed (18 new) |
+| Unit tests | `VITE_CONVEX_URL=https://ci-placeholder.invalid npm test` (as CI sets it) | 26 files, 401 tests passed |
 | Typecheck | `npx tsc -b` | clean |
 | Lint | `npm run lint` | clean |
 | Build | `npx vite build` | built |
@@ -89,8 +89,7 @@ Not run, and why:
 - Production state: whether every `ADMIN_EMAILS` address already has an account (an unclaimed
   one can still be registered by anyone, because email is not verified), and the largest stored
   day. Read-only checks, on the owner's yes.
-- `/security-review`: the branch is stacked on unmerged PR #41, so its diff against `main` is not
-  this change. To run once #41 is merged.
+- End-to-end in CI: `main`'s pipeline runs lint and build only until PR #41 adds the test steps.
 - `/code-review` by a second reader: to run on the pull request.
 
 Findings of this change: none open. Residual, recorded in the baseline: S8 (email not verified,
