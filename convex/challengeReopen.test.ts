@@ -381,17 +381,21 @@ describe('telling the others', () => {
     vi.useFakeTimers({ now: Date.UTC(2026, 9, 22, 10, 0) })
     process.env.EMAIL_DELIVERY = 'off'
     const t = convexTest(schema, modules)
-    const { users, challengeId } = await group(t, ['Sam', 'Ana'])
+    // A name no other test uses: sends that earlier tests scheduled and never
+    // drained can still land while this one runs (they did on CI), so only
+    // this challenge's own emails are counted.
+    const { users, challengeId } = await group(t, ['Sam', 'Ana'], { name: 'Delivery switch' })
+    const ownMails = () =>
+      (sendMail.mock.calls as unknown as Array<[{ subject: string }]>).filter(([m]) => m.subject === 'Delivery switch is running again')
     await t.mutation(internal.challengesInternal.endChallenge, { challengeId })
     await users[0]!.as.mutation(api.challenges.reopenChallenge, { challengeId })
-    sendMail.mockClear()
     await t.finishAllScheduledFunctions(vi.runAllTimers)
-    expect(sendMail).not.toHaveBeenCalled()
+    expect(ownMails()).toHaveLength(0)
     delete process.env.EMAIL_DELIVERY
     // The same reopen with delivery on does send, so the test above is not vacuous.
     await t.mutation(internal.challengesInternal.endChallenge, { challengeId })
     await users[0]!.as.mutation(api.challenges.reopenChallenge, { challengeId })
     await t.finishAllScheduledFunctions(vi.runAllTimers)
-    expect(sendMail).toHaveBeenCalledTimes(2)
+    expect(ownMails()).toHaveLength(2)
   })
 })
