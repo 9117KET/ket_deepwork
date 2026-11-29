@@ -136,10 +136,16 @@ export const upsertMany = mutation({
     if (args.days.length > MAX_DAYS_PER_CALL) {
       throw new ConvexError({ code: "plannerLimit", message: `Send at most ${MAX_DAYS_PER_CALL} days at a time` })
     }
-    // Every day is checked before any is written, so a bad one refuses the whole call.
+    // A day the planner cannot hold is skipped, not thrown: the client keeps
+    // every pending flag when a call fails, so one refused day would otherwise
+    // be re-sent and refused forever and take the rest of the sync with it.
     const now = Date.now()
-    for (const day of args.days) assertDay(day, now)
+    const skipped: string[] = []
     for (const day of args.days) {
+      if (plannerDayProblem(day, now)) {
+        skipped.push(day.date.slice(0, 32))
+        continue
+      }
       const existing = await ctx.db
         .query("plannerDays")
         .withIndex("by_user_date", (q) => q.eq("userId", userId).eq("date", day.date))
@@ -151,6 +157,7 @@ export const upsertMany = mutation({
         await ctx.db.insert("plannerDays", { ...day, userId })
       }
     }
+    return { skipped }
   },
 })
 

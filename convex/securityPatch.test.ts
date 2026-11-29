@@ -108,9 +108,18 @@ describe('S3: planner writes are bounded on the server', () => {
     const kin = await user(t, 'kin@example.com')
     for (const date of ['junk', '2026-13-05', '2026-02-30', '26-11-29', '1999-01-01', '9999-01-01', '2026-11-29x']) {
       await expect(kin.mutation(api.plannerDays.upsert, day(date)), date).rejects.toThrow(/not a day/)
-      await expect(kin.mutation(api.plannerDays.upsertMany, { days: [day('2026-11-28'), day(date)] }), date).rejects.toThrow(/not a day/)
     }
     expect(await t.run(async (ctx) => ctx.db.query('plannerDays').collect())).toHaveLength(0)
+  })
+
+  test('a batch skips the days it cannot hold and stores the rest, so one bad day never stalls a sync', async () => {
+    const t = convexTest(schema, modules)
+    const kin = await user(t, 'kin@example.com')
+    const huge = day('2026-11-27', { tasks: [{ id: 't1', title: 'x'.repeat(MAX_DAY_BYTES) }] })
+    const result = await kin.mutation(api.plannerDays.upsertMany, { days: [day('2026-11-28'), day('2026-13-05'), huge, day('2026-11-29')] })
+    expect(result).toEqual({ skipped: ['2026-13-05', '2026-11-27'] })
+    const stored = await t.run(async (ctx) => ctx.db.query('plannerDays').collect())
+    expect(stored.map((d) => d.date).sort()).toEqual(['2026-11-28', '2026-11-29'])
   })
 
   test('more days than one sync sends are refused', async () => {

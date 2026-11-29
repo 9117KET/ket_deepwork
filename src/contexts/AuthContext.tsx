@@ -60,10 +60,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const canonical = email.trim().toLowerCase()
         try {
           await convexSignIn("password", { email: canonical, password, flow: "signIn" })
-        } catch (e) {
-          const unknownAccount = e instanceof Error && e.message.includes("InvalidAccountId")
-          if (!unknownAccount || canonical === email) throw e
-          await convexSignIn("password", { email, password, flow: "signIn" })
+        } catch (first) {
+          // Any failure, not only "no such account": production redacts the
+          // library's plain errors to "Server Error", so the reason cannot be read.
+          if (canonical === email) throw first
+          try {
+            await convexSignIn("password", { email, password, flow: "signIn" })
+          } catch {
+            throw first
+          }
         }
         return null
       } catch (e) {
