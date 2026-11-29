@@ -214,14 +214,21 @@ async function userEmail(ctx: Ctx, userId: string): Promise<string | null> {
   return user?.email ?? null
 }
 
-/** `ADMIN_EMAILS`: comma-separated, case-insensitive, trimmed. Unset or empty means nobody. */
+/**
+ * `ADMIN_EMAILS`: comma-separated; each entry is trimmed and lower-cased.
+ * Unset or empty means nobody. The account's stored email must equal an entry
+ * exactly: it is never trimmed or case-folded here, because sign-up was once
+ * open to any string and "Admin@x.com" or " admin@x.com" is a different
+ * account from the admin's. An admin whose own account was made with capitals
+ * is therefore not an admin until they use a lower-case account.
+ */
 function isAdminEmail(email: string | null | undefined): boolean {
   if (!email) return false
   const admins = (process.env.ADMIN_EMAILS ?? "")
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter((e) => e.length > 0)
-  return admins.includes(email.trim().toLowerCase())
+  return admins.includes(email)
 }
 
 /** The challenge as one member sees it. The warning says "me" or "not me", never a user id. */
