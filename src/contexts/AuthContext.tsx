@@ -6,6 +6,7 @@ import {
 } from "react"
 import { useConvexAuth, useQuery } from "convex/react"
 import { useAuthActions } from "@convex-dev/auth/react"
+import { ConvexError } from "convex/values"
 import { api } from "../../convex/_generated/api"
 
 export interface AppUser {
@@ -24,6 +25,11 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
 function friendlyAuthError(e: unknown): Error {
+  // The server's own sentence for a refused sign-up address ("Enter one valid email address").
+  if (e instanceof ConvexError) {
+    const data = e.data as { message?: unknown } | undefined
+    if (typeof data?.message === "string") return new Error(`${data.message}.`)
+  }
   const msg = e instanceof Error ? e.message : String(e)
   if (msg.includes("InvalidAccountId")) return new Error("No account found with that email address.")
   if (msg.includes("InvalidSecret")) return new Error("Incorrect password. Please try again.")
@@ -49,7 +55,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(
     async ({ email, password }: { email: string; password: string }) => {
       try {
-        await convexSignIn("password", { email, password, flow: "signIn" })
+        // Accounts are stored trimmed and lower case. One made before that rule
+        // is keyed on the exact string typed then, so that is tried second.
+        const canonical = email.trim().toLowerCase()
+        try {
+          await convexSignIn("password", { email: canonical, password, flow: "signIn" })
+        } catch (e) {
+          const unknownAccount = e instanceof Error && e.message.includes("InvalidAccountId")
+          if (!unknownAccount || canonical === email) throw e
+          await convexSignIn("password", { email, password, flow: "signIn" })
+        }
         return null
       } catch (e) {
         return friendlyAuthError(e)
@@ -61,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signUp = useCallback(
     async ({ email, password }: { email: string; password: string }) => {
       try {
-        await convexSignIn("password", { email, password, flow: "signUp" })
+        await convexSignIn("password", { email: email.trim().toLowerCase(), password, flow: "signUp" })
         return null
       } catch (e) {
         return friendlyAuthError(e)
