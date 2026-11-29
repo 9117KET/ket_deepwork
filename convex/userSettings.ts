@@ -1,6 +1,8 @@
 import { mutation, query } from "./_generated/server"
 import { v } from "convex/values"
+import { ConvexError } from "convex/values"
 import { getUserId } from "./_shared/auth"
+import { MAX_SETTINGS_BYTES } from "./_shared/plannerLimits"
 
 export const get = query({
   args: {},
@@ -38,6 +40,9 @@ export const upsert = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity()
     if (!identity) throw new Error("Not authenticated")
+    if (JSON.stringify(args).length > MAX_SETTINGS_BYTES) {
+      throw new ConvexError({ code: "plannerLimit", message: "Those settings are too large to save" })
+    }
     if (args.identityStatement && args.identityStatement.length > 2000) {
       throw new Error("identityStatement exceeds 2000 character limit")
     }
