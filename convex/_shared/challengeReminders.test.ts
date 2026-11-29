@@ -7,7 +7,6 @@
 import { describe, expect, test } from 'vitest'
 import { zonedWallTimeToUtc } from './calendarTime'
 import {
-  CHECKIN_MAX_PER_DAY,
   PLAN_MAX_PER_DAY,
   hhmmToMinutes,
   isValidTimezone,
@@ -68,21 +67,19 @@ describe('reminderDecision', () => {
     expect(decide(first + 120 * 60_000, BERLIN, sent(PLAN_MAX_PER_DAY, first))).toBeNull()
   })
 
-  test('from 21:30 only the check-in is chased, until the deadline', () => {
+  test('from 21:30 nothing is chased: the check-in is optional and the plan is left for tomorrow', () => {
     const evening = at('2026-10-22', '21:35', BERLIN)
-    expect(decide(evening, BERLIN)).toEqual({ kind: 'checkin', localDate: '2026-10-22' })
-    // No plan reminder in the evening even if the plan was never locked in.
-    expect(decide(evening, BERLIN, { remindersSent: { plan: 1, checkin: 0, lastAt: evening - 3 * 60 * 60_000 } })).toEqual({
-      kind: 'checkin',
-      localDate: '2026-10-22',
-    })
-    expect(decide(evening, BERLIN, { checkinAt: 1 })).toBeNull()
-    const sentOnce: ReminderDayRow = { remindersSent: { plan: 0, checkin: 1, lastAt: evening } }
-    expect(decide(evening + 89 * 60_000, BERLIN, sentOnce)).toBeNull()
-    expect(decide(evening + 90 * 60_000, BERLIN, sentOnce)).toEqual({ kind: 'checkin', localDate: '2026-10-22' })
-    expect(decide(evening + 90 * 60_000, BERLIN, { remindersSent: { plan: 0, checkin: CHECKIN_MAX_PER_DAY, lastAt: evening } })).toBeNull()
-    // The deadline itself is exclusive: 23:59 is past it.
+    expect(decide(evening, BERLIN)).toBeNull()
+    expect(decide(evening, BERLIN, { remindersSent: { plan: 1, checkin: 0, lastAt: evening - 3 * 60 * 60_000 } })).toBeNull()
+    expect(decide(evening, BERLIN, { planSetAt: 1 })).toBeNull()
     expect(decide(at('2026-10-22', '23:59', BERLIN), BERLIN)).toBeNull()
+  })
+
+  test('a member who has shown up either way gets no plan reminder', () => {
+    const noon = at('2026-10-22', '12:00', BERLIN)
+    expect(decide(noon, BERLIN)).toEqual({ kind: 'plan', localDate: '2026-10-22' })
+    expect(decide(noon, BERLIN, { planSetAt: 1 })).toBeNull()
+    expect(decide(noon, BERLIN, { checkinAt: 1 })).toBeNull()
   })
 
   test('nothing outside the challenge span', () => {

@@ -5,6 +5,8 @@ import {
   endedSentence,
   headlinePhrase,
   owedAct,
+  owedLabel,
+  FULL_DAY_SENTENCE,
   partnerWho,
   seasonDatesError,
   seasonDeadlinesError,
@@ -39,7 +41,7 @@ describe('partnerWho', () => {
   })
 
   it('shows the partner and their mark once someone has joined, solo or not', () => {
-    expect(partnerWho({ solo: false, partnerName: 'Sam', partnerDay: { planSetAt: 1 } })).toBe('Sam ✓ plan locked')
+    expect(partnerWho({ solo: false, partnerName: 'Sam', partnerDay: { planSetAt: 1, summary: { top3: [], tasksTotal: 1, privateCount: 0 } } })).toBe('Sam ✓ plan locked')
     expect(partnerWho({ solo: true, partnerName: 'Sam', partnerDay: null })).toBe('Sam – nothing yet')
   })
 })
@@ -83,17 +85,23 @@ describe('row state marks', () => {
     expect(dayStage({ checkinAt: 9 })).toBe('checkedIn')
   })
 
-  it('pairs every glyph with a label', () => {
+  it('pairs every glyph with a label; a tick needs a task', () => {
+    const tasks = { top3: [], tasksTotal: 1, privateCount: 0 }
     expect(stateMark(undefined)).toEqual({ glyph: '–', label: 'nothing yet', done: false })
-    expect(stateMark({ planSetAt: 1 })).toEqual({ glyph: '✓', label: 'plan locked', done: true })
-    expect(stateMark({ planSetAt: 1, checkinAt: 2 })).toEqual({ glyph: '✓', label: 'checked in', done: true })
+    expect(stateMark({ planSetAt: 1, summary: tasks })).toEqual({ glyph: '✓', label: 'plan locked', done: true })
+    expect(stateMark({ planSetAt: 1, checkinAt: 2, summary: tasks })).toEqual({ glyph: '✓', label: 'checked in', done: true })
+    expect(stateMark({ checkinAt: 2, summary: tasks })).toEqual({ glyph: '✓', label: 'checked in', done: true })
+    expect(stateMark({ planSetAt: 1, checkinAt: 2 })).toEqual({ glyph: '–', label: 'no tasks written', done: false })
   })
 
-  it('owes the lock-in first, then the check-in, then nothing', () => {
+  it('owes the plan until you have shown up; the check-in is never owed', () => {
     expect(owedAct(null)).toBe('lock')
-    expect(owedAct({ checkinAt: 3 })).toBe('lock')
-    expect(owedAct({ planSetAt: 1 })).toBe('checkin')
+    expect(owedAct({ planSetAt: 1 })).toBe('none')
+    expect(owedAct({ checkinAt: 3 })).toBe('none')
     expect(owedAct({ planSetAt: 1, checkinAt: 2 })).toBe('none')
+    expect(owedLabel('lock')).toBe('you owe a plan')
+    expect(owedLabel('none')).toBe('you are done for today')
+    expect(FULL_DAY_SENTENCE).toBe('A full day is a locked plan with at least one task. The check-in is optional.')
   })
 })
 

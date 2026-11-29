@@ -148,8 +148,8 @@ describe('reopening keeps everything', () => {
       const t = convexTest(schema, modules)
       const { users, challengeId } = await group(t)
       const [kin, sam] = users as [User, User]
-      await kin.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
-      await sam.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: emptySummary(), note: 'Done', dontsBroken: [] })
+      await kin.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
+      await sam.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 }, note: 'Done', dontsBroken: [] })
       const endDate = await end(t, { challengeId, users })
       const ended = await challengeRow(t, challengeId)
       expect(ended).toMatchObject({ status: 'ended', endedReason: reason })
@@ -330,7 +330,7 @@ describe('after a reopen', () => {
     const { users, challengeId } = await group(t)
     const [kin, sam] = users as [User, User]
     // Kin locked in on the 22nd, the day it ended: that day was lived.
-    await kin.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
+    await kin.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
     await t.mutation(internal.challengesInternal.endChallenge, { challengeId })
     vi.setSystemTime(at('2026-11-10', '12:00', BERLIN))
     await kin.as.mutation(api.challenges.reopenChallenge, { challengeId })

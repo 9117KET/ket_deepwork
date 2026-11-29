@@ -84,12 +84,12 @@ describe('nudgeAvailability', () => {
 })
 
 describe('partnerOwesToday', () => {
-  test('the plan before the evening, the check-in after it', () => {
-    expect(partnerOwesToday({ evening: false })).toBe(true)
-    expect(partnerOwesToday({ evening: false, planSetAt: T0 })).toBe(false)
-    expect(partnerOwesToday({ evening: false, checkinAt: T0 })).toBe(true)
-    expect(partnerOwesToday({ evening: true, planSetAt: T0 })).toBe(true)
-    expect(partnerOwesToday({ evening: true, checkinAt: T0 })).toBe(false)
+  test('owed until the partner shows up, by either act', () => {
+    expect(partnerOwesToday({})).toBe(true)
+    expect(partnerOwesToday({ planSetAt: null, checkinAt: null })).toBe(true)
+    expect(partnerOwesToday({ planSetAt: T0 })).toBe(false)
+    expect(partnerOwesToday({ checkinAt: T0 })).toBe(false)
+    expect(partnerOwesToday({ planSetAt: T0, checkinAt: T0 })).toBe(false)
   })
 })
 

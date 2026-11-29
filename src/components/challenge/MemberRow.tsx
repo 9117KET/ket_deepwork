@@ -12,6 +12,7 @@
  * action on the screen.
  */
 
+import { showedUp, summaryTaskCount } from '../../../convex/_shared/challengeDayRule'
 import type { ReactNode } from 'react'
 import { Check } from 'lucide-react'
 import type { ChallengeSummary } from '../../domain/challenge'
@@ -127,6 +128,9 @@ export function MemberRow({ name, isMe, day, goals = [], donts, caption, actions
         <Act label="Plan" at={day?.planSetAt} />
         <Act label="Check-in" at={day?.checkinAt} />
       </p>
+      {showedUp(day) && summaryTaskCount(day?.summary) < 1 && (
+        <p className="mt-1 text-caption text-share-onSurfaceVariant">No tasks written, so this day does not count.</p>
+      )}
 
       {(percent !== null || kept) && (
         <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-share-onSurfaceVariant">

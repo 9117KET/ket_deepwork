@@ -43,7 +43,7 @@ import { CalendarDays, Check, ChevronLeft, Pencil, X } from 'lucide-react'
 import { buildShareText, challengeDates, formatShortDate, memberSeason, seasonCompletion, type ChallengeSummary } from '../../domain/challenge'
 import { activeCommitments, goalItemsOf, resolveDontTexts, type Commitment } from '../../domain/challengeCommitments'
 import { countdownLine, countdownState, daysLeftHeadline, localDeadlineMs } from '../../domain/challengeCountdown'
-import { endedSentence, seasonDatesError, seasonDeadlinesError, warningSentence, type SeasonDateField, type SeasonDateFieldError } from '../../domain/challengeList'
+import { FULL_DAY_SENTENCE, NEEDS_TASK_HINT, endedSentence, seasonDatesError, seasonDeadlinesError, warningSentence, type SeasonDateField, type SeasonDateFieldError } from '../../domain/challengeList'
 import {
   countedDates,
   deleteAudience,
@@ -64,7 +64,6 @@ import {
   challengeErrorMessage,
   createInvite,
   inviteUrl,
-  isEveningIn,
   deleteChallenge,
   leaveChallenge,
   lockInPlan,
@@ -85,6 +84,7 @@ import {
   partnerOwesToday,
   type NudgeAvailability,
 } from '../../../convex/_shared/challengeNudges'
+import { summaryTaskCount } from '../../../convex/_shared/challengeDayRule'
 import { nudgeTimesFor } from '../../../convex/_shared/challengeGroup'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { ErrorLine, WarningLine } from '../ui/Notices'
@@ -196,19 +196,22 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
   }
 
   // Two minute clocks: one wakes when the nudge cool-down ends, one at the
-  // check-in deadline, so the per-second tick is disarmed the moment the last
-  // deadline of the day passes (a past wake is ignored).
+  // plan deadline, the only deadline left, so the per-second tick is disarmed
+  // the moment it passes (a past wake is ignored).
+  const shownUp = planSetAt != null || checkinAt != null
+  // The server refuses a lock-in or a check-in on a day with no task; the buttons say why first.
+  const hasTask = summary ? summaryTaskCount(summary) >= 1 : false
   const nudgeNow = useMinuteTick(nudgeWake)
-  const deadlineNow = useMinuteTick(running && checkinAt == null ? localDeadlineMs(myDate, challenge.checkinDeadline) : null)
+  const deadlineNow = useMinuteTick(running && !shownUp ? localDeadlineMs(myDate, challenge.planDeadline) : null)
   const now = Math.max(nudgeNow, deadlineNow)
   const minuteState = countdownState({ nowMs: now, ...deadlineArgs })
-  // Armed only while a deadline is ahead: never for done, closed or idle.
-  const secondNow = useSecondTick(minuteState.kind === 'lock' || minuteState.kind === 'checkin')
+  // Armed only while the plan deadline is ahead: never for late, done or idle.
+  const secondNow = useSecondTick(minuteState.kind === 'lock')
   const countdownText = countdownLine(countdownState({ nowMs: Math.max(secondNow, now), ...deadlineArgs }), challenge, true)
   const headline = daysLeftHeadline(progress, challenge, myDate)
   const availabilityOf = (o: MemberToday<{ planSetAt?: number | null; checkinAt?: number | null }>, i: number): NudgeAvailability => {
     const inSpan = o.date >= challenge.startDate && o.date <= challenge.endDate
-    const owes = inSpan && partnerOwesToday({ evening: isEveningIn(o.member.timezone, now), planSetAt: o.day?.planSetAt, checkinAt: o.day?.checkinAt })
+    const owes = inSpan && partnerOwesToday({ planSetAt: o.day?.planSetAt, checkinAt: o.day?.checkinAt })
     return nudgeAvailability({ nowMs: now, times: timesFor(o.member.key, i), partnerOwes: owes })
   }
 
@@ -343,8 +346,8 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
     readOnly || progress.phase === 'ended'
       ? `${formatShortDate(challenge.startDate)} to ${formatShortDate(challenge.endDate)} · ${progress.totalDays} days`
       : progress.phase === 'upcoming'
-        ? `Starts ${formatShortDate(challenge.startDate)} · plan by ${challenge.planDeadline} · check in by ${challenge.checkinDeadline}`
-        : `Day ${progress.dayNumber} of ${progress.totalDays} · plan by ${challenge.planDeadline} · check in by ${challenge.checkinDeadline}`
+        ? `Starts ${formatShortDate(challenge.startDate)} · plan by ${challenge.planDeadline}`
+        : `Day ${progress.dayNumber} of ${progress.totalDays} · plan by ${challenge.planDeadline}`
 
   const leaveMessage = leaveSentence({ isCreator: challenge.isCreator, others: others.map((o) => o.member) })
 
@@ -406,34 +409,44 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
 
             {running ? (
               <div className="pb-4">
-                {!planSetAt ? (
+                {!shownUp ? (
                   <>
-                    {/* Lock in is the one primary; a check-in without a plan is allowed, so it sits beside it, quiet. */}
-                    <div className="flex gap-2">
-                      <button type="button" onClick={() => void lock()} disabled={busy === 'lock' || !summary} className={`${PRIMARY} flex-1`}>
-                        {busy === 'lock' ? 'Locking in…' : 'Lock in today’s plan'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCheckinOpen(true)}
-                        disabled={!summary}
-                        className="touch-target inline-flex min-h-12 shrink-0 items-center justify-center rounded-lg border border-share-outlineStrong px-4 text-body font-semibold text-share-onSurface transition-colors hover:bg-share-surfaceContainerHigh focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg disabled:opacity-60"
-                      >
-                        {checkinAt ? 'Edit check-in' : 'Check in'}
-                      </button>
-                    </div>
+                    {/* Lock in is the whole day. It needs a task; the check-in comes after and is optional. */}
+                    <button
+                      type="button"
+                      onClick={() => void lock()}
+                      disabled={busy === 'lock' || !summary || !hasTask}
+                      aria-describedby={summary && !hasTask ? 'lock-needs-task' : undefined}
+                      className={PRIMARY}
+                    >
+                      {busy === 'lock' ? 'Locking in…' : 'Lock in today’s plan'}
+                    </button>
+                    {summary && !hasTask && (
+                      <p id="lock-needs-task" className="mt-1.5 text-caption text-share-onSurfaceVariant">
+                        {NEEDS_TASK_HINT}
+                      </p>
+                    )}
                     {activeCount > 1 && (
                       <p className="mt-1.5 text-caption text-share-onSurfaceVariant">One lock-in covers all {activeCount} of your challenges.</p>
                     )}
                   </>
-                ) : !checkinAt ? (
-                  <button type="button" onClick={() => setCheckinOpen(true)} disabled={!summary} className={PRIMARY}>
-                    Check in
-                  </button>
                 ) : (
-                  <button type="button" onClick={() => setCheckinOpen(true)} disabled={!summary} className={QUIET_WIDE}>
-                    Edit check-in
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setCheckinOpen(true)}
+                      disabled={!summary || !hasTask}
+                      aria-describedby={summary && !hasTask ? 'checkin-needs-task' : undefined}
+                      className={QUIET_WIDE}
+                    >
+                      {checkinAt ? 'Edit check-in' : 'Check in (optional)'}
+                    </button>
+                    {summary && !hasTask && (
+                      <p id="checkin-needs-task" className="mt-1.5 text-caption text-share-onSurfaceVariant">
+                        {NEEDS_TASK_HINT}
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
             ) : (
@@ -582,7 +595,7 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
               </tbody>
             </table>
             <p className="mt-2 text-caption text-share-onSurfaceVariant">
-              A full day is a locked plan and a check-in. Planned time done is minutes done of minutes planned, weighted by each task&rsquo;s length.
+              {FULL_DAY_SENTENCE} Planned time done is minutes done of minutes planned, weighted by each task&rsquo;s length.
               {closedSpans.length > 0 && ' Days the challenge was closed count for nobody.'}
             </p>
           </section>

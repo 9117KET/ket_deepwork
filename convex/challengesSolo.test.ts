@@ -165,8 +165,8 @@ describe('running alone', () => {
     const kin = await signUp(t, 'kin@example.com')
     const id = await start(kin, 'Just me', true)
 
-    await kin.as.mutation(api.challenges.lockInPlan, { date: TODAY, summary: emptySummary() })
-    await kin.as.mutation(api.challenges.checkIn, { challengeId: id, date: TODAY, summary: emptySummary(), note: 'Fine', dontsBroken: [] })
+    await kin.as.mutation(api.challenges.lockInPlan, { date: TODAY, summary: { ...emptySummary(), tasksTotal: 1 } })
+    await kin.as.mutation(api.challenges.checkIn, { challengeId: id, date: TODAY, summary: { ...emptySummary(), tasksTotal: 1 }, note: 'Fine', dontsBroken: [] })
     const day = await kin.as.query(api.challenges.dayCards, { challengeId: id, myDate: TODAY, partnerDate: TODAY })
     expect(day!.mine).toMatchObject({ planSetAt: expect.any(Number), checkinAt: expect.any(Number) })
     expect(day!.partner).toBeNull()

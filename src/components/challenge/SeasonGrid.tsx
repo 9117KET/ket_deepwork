@@ -16,8 +16,8 @@
  * each day's cell says every member's state, you first.
  *
  * Every state is a shape as well as a hue, so the grid reads in greyscale:
- * a full day is a filled square, a plan without a check-in a ring, a
- * check-in without a plan a dot, a missed day a dash (the warning colour),
+ * a full day (showed up, with a task) is a filled square, a day stamped on
+ * an empty list a grey ring, a missed day a dash (the warning colour),
  * a day the challenge spent closed a dotted outline (never "missed": it
  * counts for nobody), and a day still to come is blank.
  *
@@ -33,14 +33,8 @@ import { TextButton } from '../ui/TextButton'
 /** One member's mark for one day. `size` is the box it sits in, in px. */
 export function DayMark({ state, size = 14 }: { state: SeasonCellState; size?: number }) {
   const box = { width: size, height: size }
-  if (state === 'both') return <span aria-hidden style={box} className="inline-block shrink-0 rounded-[3px] bg-share-done" />
-  if (state === 'plan') return <span aria-hidden style={box} className="inline-block shrink-0 rounded-[3px] border-2 border-share-done" />
-  if (state === 'checkin')
-    return (
-      <span aria-hidden style={box} className="inline-flex shrink-0 items-center justify-center">
-        <span className="h-1.5 w-1.5 rounded-full bg-share-done" />
-      </span>
-    )
+  if (state === 'full') return <span aria-hidden style={box} className="inline-block shrink-0 rounded-[3px] bg-share-done" />
+  if (state === 'noTasks') return <span aria-hidden style={box} className="inline-block shrink-0 rounded-[3px] border-2 border-share-outlineStrong" />
   if (state === 'none')
     return (
       <span aria-hidden style={box} className="inline-flex shrink-0 items-center justify-center">
@@ -232,7 +226,7 @@ export function SeasonGrid({ dates, myRows, myDate, others, closedSpans = [] }: 
 }
 
 export function SeasonLegend({ partnerName, showClosed = false }: { partnerName: string | null; showClosed?: boolean }) {
-  const states: SeasonCellState[] = ['both', 'plan', 'checkin', 'none', ...(showClosed ? (['closed'] as const) : [])]
+  const states: SeasonCellState[] = ['full', 'noTasks', 'none', ...(showClosed ? (['closed'] as const) : [])]
   return (
     <div className="text-caption text-share-onSurfaceVariant">
       {partnerName && <p className="mb-1">Left mark you, right mark {partnerName}.</p>}

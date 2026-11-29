@@ -9,6 +9,7 @@
  */
 
 import type { ChallengeProgress, DayCellState } from './challenge'
+import { dayCounts, showedUp, type SummaryCounts } from '../../convex/_shared/challengeDayRule'
 import type { DaysLeftHeadline } from './challengeCountdown'
 
 export type EndedReason = 'creatorLeft' | 'allLeft' | 'inactive' | 'seasonOver' | 'manual'
@@ -25,10 +26,11 @@ export interface ChallengeListItem {
   warning: { forMe: boolean; missedSince: string; issuedAt: number; memberKey?: string; displayName?: string } | null
 }
 
-/** A day's two acts, as either member's row carries them. */
+/** A day's two acts and its summary, as either member's row carries them. */
 export interface DayActs {
   planSetAt?: number | null
   checkinAt?: number | null
+  summary?: SummaryCounts | null
 }
 
 const DAY_MS = 86_400_000
@@ -54,35 +56,37 @@ export function dayStage(day: DayActs | null | undefined): DayStage {
 }
 
 /**
- * One member's mark on a list row: ✓ once they have done something today,
- * – while they have not, and a label that says which, so the glyph never
- * carries the meaning alone.
+ * One member's mark on a list row: ✓ once their day counts (they showed up
+ * and it holds a task), – while it does not, and a label that says which, so
+ * the glyph never carries the meaning alone. A day stamped on an empty list
+ * (the old rules allowed it) says so and stays a –.
  */
 export function stateMark(day: DayActs | null | undefined): { glyph: '✓' | '–'; label: string; done: boolean } {
-  const stage = dayStage(day)
-  if (stage === 'checkedIn') return { glyph: '✓', label: 'checked in', done: true }
-  if (stage === 'locked') return { glyph: '✓', label: 'plan locked', done: true }
+  if (dayCounts(day)) return { glyph: '✓', label: dayStage(day) === 'checkedIn' ? 'checked in' : 'plan locked', done: true }
+  if (showedUp(day)) return { glyph: '–', label: 'no tasks written', done: false }
   return { glyph: '–', label: 'nothing yet', done: false }
 }
 
-export type OwedAct = 'lock' | 'checkin' | 'none'
+export type OwedAct = 'lock' | 'none'
 
 /**
- * What you owe a challenge today. Lock in comes first; once it is in, the
- * check-in; once both are in, nothing (you can still edit the check-in).
+ * What you owe a challenge today: the plan, until you have shown up. The
+ * check-in is optional and never owed.
  */
 export function owedAct(mine: DayActs | null | undefined): OwedAct {
-  if (!mine?.planSetAt) return 'lock'
-  if (!mine.checkinAt) return 'checkin'
-  return 'none'
+  return showedUp(mine) ? 'none' : 'lock'
 }
 
 /** The words for what you owe, as a row on Today says it. */
 export function owedLabel(act: OwedAct): string {
-  if (act === 'lock') return 'you owe a plan'
-  if (act === 'checkin') return 'you owe a check-in'
-  return 'you are done for today'
+  return act === 'lock' ? 'you owe a plan' : 'you are done for today'
 }
+
+/** The one sentence that says what a full day is, wherever it is explained. */
+export const FULL_DAY_SENTENCE = 'A full day is a locked plan with at least one task. The check-in is optional.'
+
+/** Why Lock in and Check in are unavailable on an empty day; the server refuses by the same rule. */
+export const NEEDS_TASK_HINT = 'Add a task to today first.'
 
 /**
  * Who stands beside you on a Today row: the partner and their mark once
@@ -164,9 +168,8 @@ export function seasonStepError(args: { startDate: string; endDate: string; plan
 
 /** A season-grid state in words, for screen readers and the key. */
 export const DAY_STATE_LABEL: Record<DayCellState, string> = {
-  both: 'plan and check-in',
-  plan: 'plan only',
-  checkin: 'check-in only',
+  full: 'full day',
+  noTasks: 'no tasks written',
   none: 'missed',
   future: 'not yet',
 }

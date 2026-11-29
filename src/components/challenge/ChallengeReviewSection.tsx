@@ -3,8 +3,8 @@
  *
  * Each running challenge's week on Review, compact: one row per member, you
  * first and then the others in join order, each the week's seven days as
- * the season grid's marks (filled = full day, ring = plan only, dot =
- * check-in only, dash = missed, dotted outline = closed) and a count of
+ * the season grid's marks (filled = full day, ring = showed up with no
+ * tasks, dash = missed, dotted outline = closed) and a count of
  * full days; then the don'ts you owned up to.
  */
 
@@ -72,7 +72,7 @@ function ChallengeWeek({ row, weekDates, today }: { row: TodayRow; weekDates: st
   const weekRow = (key: string, who: string, rows: ChallengeDayLike[]) => {
     const byDate = new Map(rows.map((r) => [r.date, r]))
     const states = weekDates.map((d) => (inSpan(d) ? seasonCellState(byDate.get(d), d, today, closedSpans) : null))
-    const full = states.filter((s) => s === 'both').length
+    const full = states.filter((s) => s === 'full').length
     return (
       <tr key={key}>
         <th scope="row" className="max-w-[7rem] truncate py-1.5 pr-3 text-left text-sm font-semibold text-share-onSurface">

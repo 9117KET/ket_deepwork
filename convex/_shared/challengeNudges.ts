@@ -6,8 +6,9 @@
  * agree on one definition.
  *
  * Up to three nudges on the nudger's own local day, at least an hour apart,
- * and only while the partner still owes the day something: the plan before
- * 21:30 on their clock, the check-in after it.
+ * and only while the partner has not shown up today: neither locked in nor
+ * checked in. The check-in is optional (29 Nov 2026), so nobody is nudged
+ * for it.
  */
 
 export const NUDGE_DAILY_CAP = 3
@@ -32,9 +33,9 @@ export function nudgeTimes(row: NudgeRow | null | undefined): number[] {
   return times.sort((a, b) => a - b)
 }
 
-/** Does the partner still owe the day something, judged on their own clock? */
-export function partnerOwesToday(args: { evening: boolean; planSetAt?: number | null; checkinAt?: number | null }): boolean {
-  return args.evening ? !args.checkinAt : !args.planSetAt
+/** Has the partner still to show up today? Either act is showing up. */
+export function partnerOwesToday(args: { planSetAt?: number | null; checkinAt?: number | null }): boolean {
+  return !args.planSetAt && !args.checkinAt
 }
 
 /** Precedence: not owed, then spent, then cooling, then ready. */
@@ -92,4 +93,4 @@ export const NUDGE_RULE_CODE = "nudgeRule"
  * The client keys on `NUDGE_RULE_CODE`; this matches the same sentences from a
  * backend deployed before the code existed.
  */
-export const NUDGE_RULE_REFUSAL = /nudged them \d+ times today|nudge again in|already checked in|already locked in|not running today/i
+export const NUDGE_RULE_REFUSAL = /nudged them \d+ times today|nudge again in|already checked in|already locked in|already shown up|not running today/i

@@ -81,16 +81,18 @@ describe('per-member dates', () => {
 })
 
 describe('counts for a group', () => {
-  it('counts the others who locked in, and the check-ins once there are any', () => {
-    expect(groupCountLabel([{ planSetAt: 1 }, null, { planSetAt: 2 }, undefined, {}])).toBe('2 of 5 others locked in')
-    expect(groupCountLabel([{ planSetAt: 1, checkinAt: 2 }, { planSetAt: 1 }, null])).toBe('2 of 3 others locked in, 1 checked in')
-    // A check-in without a lock-in is a check-in, not a lock-in.
-    expect(groupCountLabel([{ checkinAt: 2 }, null])).toBe('0 of 2 others locked in, 1 checked in')
+  const tasks = { top3: [], tasksTotal: 1, privateCount: 0 }
+
+  it('counts the others whose day counts, and the check-ins once there are any', () => {
+    expect(groupCountLabel([{ planSetAt: 1, summary: tasks }, null, { planSetAt: 2, summary: tasks }, undefined, {}])).toBe('2 of 5 others locked in')
+    expect(groupCountLabel([{ planSetAt: 1, checkinAt: 2, summary: tasks }, { planSetAt: 1, summary: tasks }, null])).toBe('2 of 3 others locked in, 1 checked in')
+    // A lock-in on an empty list counts for nothing.
+    expect(groupCountLabel([{ planSetAt: 1 }, null])).toBe('0 of 2 others locked in')
   })
 
   it('keeps the partner mark for two people and counts for a group', () => {
-    expect(othersWho({ solo: false, others: [{ name: 'Ana', day: { planSetAt: 1 } }] })).toBe('Ana ✓ plan locked')
-    expect(othersWho({ solo: false, others: [{ name: 'Ana', day: { planSetAt: 1 } }, { name: 'Ben', day: null }] })).toBe('1 of 2 others locked in')
+    expect(othersWho({ solo: false, others: [{ name: 'Ana', day: { planSetAt: 1, summary: tasks } }] })).toBe('Ana ✓ plan locked')
+    expect(othersWho({ solo: false, others: [{ name: 'Ana', day: { planSetAt: 1, summary: tasks } }, { name: 'Ben', day: null }] })).toBe('1 of 2 others locked in')
     expect(othersWho({ solo: true, others: [] })).toBe('Just you')
     expect(othersWho({ solo: false, others: [] })).toBe('Waiting for someone to join')
   })
@@ -154,7 +156,7 @@ describe('closed stretches in the grid', () => {
   })
 
   it('a day someone did act on keeps what they did', () => {
-    expect(seasonCellState({ date: '2026-11-03', planSetAt: 1, checkinAt: 2 }, '2026-11-03', '2026-11-11', spans)).toBe('both')
+    expect(seasonCellState({ date: '2026-11-03', planSetAt: 1, summary: { top3: [], tasksTotal: 1, privateCount: 0 } }, '2026-11-03', '2026-11-11', spans)).toBe('full')
   })
 
   it('without spans nothing changes', () => {
@@ -166,7 +168,7 @@ describe('closed stretches in the grid', () => {
     const dates = ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07']
     const counted = countedDates(dates, spans)
     expect(counted).toEqual(['2026-11-01', '2026-11-02', '2026-11-06', '2026-11-07'])
-    const full = (date: string) => ({ date, planSetAt: 1, checkinAt: 2 })
+    const full = (date: string) => ({ date, planSetAt: 1, summary: { top3: [], tasksTotal: 1, privateCount: 0, deepWorkMinutes: 0 } })
     const rows = [full('2026-11-01'), full('2026-11-02'), full('2026-11-06'), full('2026-11-07')]
     const season = memberSeason(rows, counted, '2026-11-07')
     expect(season).toMatchObject({ fullDays: 4, pastDays: 4, streak: 4 })

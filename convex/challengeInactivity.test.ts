@@ -143,7 +143,7 @@ describe('inactivity', () => {
 
     // Sam locks in on the 22nd: the warning goes in the same mutation.
     vi.setSystemTime(at('2026-10-22', '07:00', NY))
-    await sam.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
+    await sam.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
     expect((await challengeRow(t)).warning).toBeUndefined()
     expect((await challengeRow(t)).status).toBe('active')
   })
@@ -238,7 +238,7 @@ describe('one missed act, one email', () => {
 
     // One lock-in covers both: the next slot sends nothing.
     vi.setSystemTime(at('2026-10-22', '11:00', BERLIN))
-    await kin.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
+    await kin.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
     expect(await sweepAt(t, at('2026-10-22', '12:10', BERLIN))).toEqual([])
   })
 })

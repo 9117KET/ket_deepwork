@@ -116,7 +116,7 @@ describe('where the lists live', () => {
     expect((await me(b)).me).toMatchObject({ goals: [], donts: [] })
     expect((await me(b)).partner?.donts).toEqual([{ id: 'dont-1-1', text: 'Old dont' }])
     // A legacy confession still checks in, and the first edit moves the lists onto the member.
-    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: emptySummary(), dontsBroken: ['dont-1-1'] })
+    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 }, dontsBroken: ['dont-1-1'] })
     await a.as.mutation(api.challenges.updateMyCommitments, { challengeId, goals: ['Old goal'], donts: [{ id: 'dont-1-1', text: 'Old dont, reworded' }] })
     expect((await me(a)).me.donts).toEqual([{ id: 'dont-1-1', text: 'Old dont, reworded' }])
   })
@@ -205,10 +205,10 @@ describe('checkIn against your own don\'ts', () => {
     const kins = (await me(a)).me.donts
     const sams = (await me(b)).me.donts
     await expect(
-      a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: emptySummary(), dontsBroken: [sams[0]!.id] }),
+      a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 }, dontsBroken: [sams[0]!.id] }),
     ).rejects.toThrow(/unknown don't/i)
     await a.as.mutation(api.challenges.updateMyCommitments, { challengeId, goals: [], donts: [{ id: kins[0]!.id, text: kins[0]!.text }] })
-    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: emptySummary(), dontsBroken: [kins[1]!.id] })
+    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 }, dontsBroken: [kins[1]!.id] })
     const seen = await b.as.query(api.challenges.dayCards, { challengeId, myDate: '2026-10-22', partnerDate: '2026-10-22' })
     expect(seen?.partner?.dontsBroken).toEqual([kins[1]!.id])
     // The archived don't still resolves to its text through the partner's view.

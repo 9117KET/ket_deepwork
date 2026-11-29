@@ -184,10 +184,30 @@ is false until the user reconnects; `/calendar` and Today both say so.
 ### Accountability challenge
 
 One to eight people (`MAX_MEMBERS` = 8), one season (e.g. 1 Oct → 31 Dec),
-each with their own goals and "don'ts", and two explicit acts a day: **Lock in today's plan** before a morning deadline and
-**Check in** before the check-in deadline. It replaces a WhatsApp thread; WhatsApp stays
+each with their own goals and "don'ts", and one act a day: **Lock in today's plan** before a morning deadline.
+A **Check in** in the evening is optional. It replaces a WhatsApp thread; WhatsApp stays
 the ping (the Share button hands a prefilled line to the Web Share sheet, or
 copies it), the app is the record.
+
+**What a full day is (29 Nov 2026).** A day counts when the member showed up,
+by locking in or by checking in, and the day holds at least one task (private
+ones count; finishing them is not required). The rule is pure in
+`convex/_shared/challengeDayRule.ts` (`summaryTaskCount`, `showedUp`,
+`dayCounts`), read from the three counts every stored summary has always
+carried (`top3`, `tasksTotal`, `privateCount`), and shared by both sides: the
+server refuses `lockInPlan` and `checkIn` on a day with no task (code
+`noTasks`, "Add at least one task before you lock in"), and the client scores
+head to head, the run, the grid and Review with it (`dayCellState`: `full`,
+`noTasks`, `none`, `future`). It is a read rule: a past day stamped on an
+empty list stops counting and no `challengeDays` row is rewritten. The summary
+is the latest one published, so deleting every task after locking in un-counts
+the day. Before this a full day needed both acts and neither needed a task.
+Nothing chases the check-in: no reminder email, no "you owe a check-in", no
+countdown to its deadline, and a nudge is only for a member who has not shown
+up. Inactivity is unchanged and still reads the raw stamps, so no past day can
+close a challenge; an empty day can no longer produce a stamp. Wherever a
+passage below still speaks of two acts or of chasing the check-in, this
+paragraph wins. Record: `docs/features/2026-11-29-full-day-needs-tasks.md`.
 
 **The planner stays private.** The partner never reads `plannerDays`. What
 they see is the `summary` the member's own client publishes into
@@ -275,8 +295,9 @@ someone to join".
 
 **Days left and the countdown.** Every running or upcoming dashboard leads
 with the days-left headline (`daysLeftHeadline`, the `numeral` type style)
-and under it one line counting down to what you owe next today (lock in,
-then check in), both from `src/domain/challengeCountdown.ts`, on your own
+and under it one line counting down to the plan deadline ("Lock in by 10:00",
+then "Plan deadline 10:00 passed · you can still lock in today", then "Done
+for today" once you have shown up), both from `src/domain/challengeCountdown.ts`, on your own
 clock. The dashboard ticks every second through `useSecondTick`, armed only
 while a deadline is ahead and the tab is visible; the Today block and the
 list stay on the minute tick ("2h 14m left", "Day 22 of 92 · 70 days
@@ -307,7 +328,7 @@ may carry `plannedMinutes` and `doneMinutes` (whole minutes planned and
 earned by ticks, the `computeDayCompletion` rule, private tasks included);
 both are optional, because old rows and old clients lack them.
 Legacy `shareTokens` is untouched. A season runs at most 366 days, and the
-check-in deadline must fall after 21:30, where the check-in reminders start.
+check-in deadline must fall after 21:30, where the evening starts and plan reminders stop.
 
 **Leaving.** Nothing is deleted. A member who leaves keeps their row, marked
 `leftAt` and `leftReason: "left"`: a former member, invisible to every read
@@ -430,8 +451,9 @@ exists). `convex/crons.ts` runs `reminders.sweep` every 15 minutes:
 `challengesInternal.claimDueReminders` decides *and records* in one
 transaction (a failed send costs one email, never doubles one), then the
 action sends. The rules are pure in `convex/_shared/challengeReminders.ts`:
-after the plan deadline every 120 min, four at most; from 21:30 local every
-90 min for the check-in, two at most; each judged on the member's own clock.
+after the plan deadline every 120 min, four at most, until 21:30 local and
+only while the member has not shown up; nothing is sent for the check-in
+(29 Nov 2026); each judged on the member's own clock.
 One missed act, one email: the caps and spacing are judged per row, but the
 sweep groups by member, so someone owing the same lock-in in three challenges
 gets one plan email naming all three, and `remindersSent` is recorded on every
@@ -445,7 +467,8 @@ from inside the mutation to one other member: `memberKey` names them (another
 challenge's key, or one's own: "They are not in this challenge"); without it
 the target is `others[0]`, as the two-person client expects. Up to three per
 target per nudger-local day, at least an hour apart, only while the target
-owes the day something (pure rules in `convex/_shared/challengeNudges.ts`,
+has neither locked in nor checked in today ("They have already shown up
+today"; pure rules in `convex/_shared/challengeNudges.ts`,
 shared with the button). The per-target times are
 `challengeDays.nudgesByMember[key]` on the nudger's row (returned by
 `todayCards` as `mine.nudgesByMember`); `nudgesSentAt` still gets every nudge
@@ -481,7 +504,8 @@ the ended and warning sentences, the Today pill) are pure in
   check in by 23:59", then "Reopened 11 Nov" once reopened), a warning
   banner when the warning is yours (or names someone no longer listed), and
   one Today surface: your `MemberRow`, one full-width button for your next
-  act (Lock in → Check in → quiet "Edit check-in"), then one `MemberRow` per
+  act (Lock in, disabled with "Add a task to today first." while the list is
+  empty; then a quiet "Check in (optional)" / "Edit check-in"), then one `MemberRow` per
   other member in join order, keyed by `memberView.key`, each with its own
   Nudge (`nudgePartner` with `memberKey` in a group, none for two; its
   allowance from `nudgesByMember[key]` via `nudgeTimesFor`) and the warning
@@ -493,8 +517,8 @@ the ended and warning sentences, the Today pill) are pure in
   is a locked plan and a check-in."), the `SeasonGrid` (a `<table>`; two
   people get two marks a day, yours left; a group gets one member's marks at
   a time, picked in a "Marks for" menu, while each cell's screen-reader text
-  names every member's state; each state is a shape: filled = full, ring =
-  plan only, dot = check-in only, dash = missed, dotted outline = closed, the
+  names every member's state; each state is a shape: filled = full day, grey ring =
+  showed up with no tasks written, dash = missed, dotted outline = closed, the
   `closedSpans` days, which count for nobody in the score either), goals and
   don'ts (yours, then each member's), and Leave through an `ActionSheet`
   (`leaveSentence`: alone it ends; the creator with others is told who
@@ -538,7 +562,8 @@ tasks with `top3FromTasks`, and `MemberRow` labels them so.
 running challenge (name, your partner's mark or in a group "3 of 5 others
 locked in", what you owe), one "Lock in
 today's plan" above the rows while any is unlocked (it calls `lockInPlan`
-without an id, so it locks them all), a per-row Check in that opens that
+without an id, so it locks them all; disabled while today has no task), a
+quiet per-row Check in, shown once the day is locked, that opens that
 challenge's `CheckinSheet`, and the warning sentence on a warned row. The
 `DayHeader` pill reads "Day 22/92 · 70 left" with one running challenge and
 "2 challenges" with more (`challengePillLabel`). The block has no

@@ -52,6 +52,7 @@ import {
   type EndedReason,
 } from "./_shared/challengeValidators"
 import { isValidTimezone, localDateAndMinutes, CHECKIN_START, hhmmToMinutes } from "./_shared/challengeReminders"
+import { CHECK_IN_NEEDS_TASK, LOCK_IN_NEEDS_TASK, NO_TASKS_CODE, summaryTaskCount } from "./_shared/challengeDayRule"
 import { NUDGE_DAILY_CAP, NUDGE_MIN_GAP_MS, NUDGE_RULE_CODE, nudgeAvailability, nudgeRefusal, nudgeTimes, partnerOwesToday } from "./_shared/challengeNudges"
 import {
   MAX_MEMBERS,
@@ -1375,6 +1376,9 @@ export const lockInPlan = mutation({
       targets = inSpan.filter((m) => args.date === memberToday(m.me))
       if (targets.length === 0) fail("You can only lock in today")
     }
+    // A plan with nothing in it is not a plan. Checked after membership, so a
+    // stranger is still told they are not in the challenge.
+    if (summaryTaskCount(args.summary) < 1) fail(LOCK_IN_NEEDS_TASK, NO_TASKS_CODE)
     const now = Date.now()
     const locked: Array<{ challengeId: Id<"challenges">; planSetAt: number }> = []
     for (const membership of targets) {
@@ -1414,6 +1418,7 @@ export const checkIn = mutation({
     const marks = cleanMarks(membership, args.date, { goalsKept: args.goalsKept, dontsBroken: args.dontsBroken })
     const note = args.note?.trim() ?? ""
     if (note.length > MAX_NOTE) fail(`Note must be ${MAX_NOTE} characters or fewer`)
+    if (summaryTaskCount(args.summary) < 1) fail(CHECK_IN_NEEDS_TASK, NO_TASKS_CODE)
     const existing = await getDayRow(ctx, challenge._id, userId, args.date)
     const now = Date.now()
     const checkinAt = existing?.checkinAt ?? now
@@ -1508,9 +1513,8 @@ export const nudgePartner = mutation({
     const partnerLocal = localDateAndMinutes(now, partner.timezone)
     if (!inRange(challenge, partnerLocal.date)) fail("The challenge is not running today", NUDGE_RULE_CODE)
     const partnerRow = await getDayRow(ctx, challenge._id, partner.userId, partnerLocal.date)
-    const evening = partnerLocal.minutes >= hhmmToMinutes(CHECKIN_START)
-    const owes = partnerOwesToday({ evening, planSetAt: partnerRow?.planSetAt, checkinAt: partnerRow?.checkinAt })
-    if (!owes) fail(evening ? "They have already checked in" : "They have already locked in their plan", NUDGE_RULE_CODE)
+    const owes = partnerOwesToday({ planSetAt: partnerRow?.planSetAt, checkinAt: partnerRow?.checkinAt })
+    if (!owes) fail("They have already shown up today", NUDGE_RULE_CODE)
     const myLocal = localDateAndMinutes(now, me.timezone)
     const myRow = await getDayRow(ctx, challenge._id, userId, myLocal.date)
     const times = nudgeTimesFor(myRow, key, partner._id === others[0]?._id)
@@ -1526,11 +1530,10 @@ export const nudgePartner = mutation({
     // The legacy list keeps every nudge of the day; a legacy `nudgeSentAt` is carried into it on the first write.
     const allSent = [...legacy, now]
     await ctx.db.patch(mine._id, { nudgesSentAt: allSent, nudgesByMember: { ...byMember, [key]: sent } })
-    const what = evening ? "check in" : "lock in today's plan"
     await ctx.scheduler.runAfter(0, internal.email.sendEmail, {
       to: email,
-      subject: `${me.displayName} is nudging you to ${what} — ${challenge.name}`,
-      text: `${me.displayName} noticed you have not yet ${evening ? "checked in" : "locked in your plan"} today in "${challenge.name}".\n\nOpen Deepblock: ${process.env.SITE_URL ?? ""}/challenge/${challenge._id}\n`,
+      subject: `${me.displayName} is nudging you to lock in today's plan — ${challenge.name}`,
+      text: `${me.displayName} noticed you have not yet locked in your plan today in "${challenge.name}".\n\nOpen Deepblock: ${process.env.SITE_URL ?? ""}/challenge/${challenge._id}\n`,
     })
     const left = NUDGE_DAILY_CAP - sent.length
     return { left, nextAt: left > 0 ? now + NUDGE_MIN_GAP_MS : null }

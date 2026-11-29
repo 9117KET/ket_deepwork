@@ -12,6 +12,7 @@
 import { dayCellState, type ChallengeDayLike, type DayCellState } from './challenge'
 import { addDays } from './dateUtils'
 import { DAY_STATE_LABEL, dayStage, stateMark, type DayActs } from './challengeList'
+import { dayCounts } from '../../convex/_shared/challengeDayRule'
 
 /** The fields of a member these helpers read (`memberView` satisfies it). */
 export interface MemberLike {
@@ -73,11 +74,11 @@ export function isGroup(otherCount: number): boolean {
 /**
  * How the others stand today in a group: "3 of 5 others locked in", and how
  * many have checked in once anyone has ("3 of 5 others locked in, 1 checked
- * in"). A check-in without a lock-in counts as checked in, not locked in.
+ * in"). "Locked in" is a day that counts: shown up, with a task.
  */
 export function groupCountLabel(days: (DayActs | null | undefined)[]): string {
   const total = days.length
-  const locked = days.filter((d) => !!d?.planSetAt).length
+  const locked = days.filter((d) => dayCounts(d)).length
   const checked = days.filter((d) => dayStage(d) === 'checkedIn').length
   const head = `${locked} of ${total} others locked in`
   return checked > 0 ? `${head}, ${checked} checked in` : head

@@ -257,11 +257,11 @@ describe('the live two-person client keeps working', () => {
 
     // challengeService: syncDaySummary, lockInPlan (with and without id), checkIn, markDay
     await kin.as.mutation(api.challenges.syncDaySummary, { date: '2026-10-22', summary: emptySummary(), timezone: BERLIN })
-    const locked = await kin.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
+    const locked = await kin.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
     expect(locked).toEqual({ planSetAt: expect.any(Number), locked: [{ challengeId, planSetAt: expect.any(Number) }] })
-    await kin.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary(), challengeId })
+    await kin.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 }, challengeId })
     const dontId = entry.me.donts[0]!.id
-    expect(await kin.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: emptySummary(), note: 'ok', dontsBroken: [dontId] })).toEqual({
+    expect(await kin.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 }, note: 'ok', dontsBroken: [dontId] })).toEqual({
       checkinAt: expect.any(Number),
     })
     expect(await kin.as.mutation(api.challenges.markDay, { challengeId, date: '2026-10-22', goalsKept: [entry.me.goalItems[0]!.id] })).toEqual({
@@ -381,7 +381,7 @@ describe('privacy in a group', () => {
     const { challengeId: thesis } = await bo.as.mutation(api.challenges.createChallenge, { ...setup, name: 'Thesis sprint', timezone: BERLIN, displayName: 'Bo' })
     const { token } = await bo.as.mutation(api.challenges.createInvite, { challengeId: thesis })
     await eve.as.mutation(api.challenges.acceptInvite, { token, timezone: NY, displayName: 'Eve' })
-    await bo.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
+    await bo.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
 
     for (const viewer of users.slice(0, 3)) {
       const keys = (await entryOf(viewer, challengeId))!.others.map((o) => o.key)
@@ -606,7 +606,7 @@ describe('leaving and returning', () => {
     const t = convexTest(schema, modules)
     const { users, challengeId } = await group(t, ['Kin', 'Sam', 'Ana'])
     const [kin, sam, ana] = users as [User, User, User]
-    await sam.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
+    await sam.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
     await sam.as.mutation(api.challenges.updateMyCommitments, { challengeId, goals: ['Run'], donts: [{ text: 'No sugar' }] })
     const before = (await memberRows(t)).find((m) => m.userId === sam.id)!
     const samDays = (await dayRows(t)).filter((d) => d.userId === sam.id)
@@ -617,7 +617,7 @@ describe('leaving and returning', () => {
     expect(await sam.as.query(api.challenges.myChallenges, {})).toEqual([])
     expect(await sam.as.query(api.challenges.dayCards, { challengeId, myDate: '2026-10-22', partnerDate: '2026-10-22' })).toBeNull()
     expect(await sam.as.query(api.challenges.history, { challengeId, toDate: '2026-10-22' })).toBeNull()
-    expect((await refusal(sam.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: emptySummary(), dontsBroken: [] }))).message).toBe(
+    expect((await refusal(sam.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 }, dontsBroken: [] }))).message).toBe(
       'You are not in this challenge',
     )
     for (const u of [kin, ana]) {
@@ -772,24 +772,14 @@ describe('a quiet member of a group', () => {
 // ─── 23: the check-in reminder names the deadline ─────────────────────────────
 
 describe('the check-in reminder', () => {
-  test('names the challenge\'s own deadline; "midnight" only for 23:59; "the group" for three or more', async () => {
+  test('is no longer sent: the check-in is optional, so the evening owes nobody an email', async () => {
     const t = convexTest(schema, modules)
-    const { challengeId } = await group(t, ['Kin', 'Sam'], {}, { checkinDeadline: '22:00' })
-    const due = await t.mutation(internal.challengesInternal.claimDueReminders, { nowMs: at('2026-10-22', '21:35', BERLIN) })
-    expect(due).toHaveLength(2)
-    const mail = reminderEmail(due[0]!, SITE)
-    expect(mail.subject).toBe('Check in before 22:00 — Q4 push')
-    expect(mail.text).toMatch(/closes at 22:00/)
-    expect(mail.text).toMatch(/your partner will see it/)
-    expect(`${mail.subject} ${mail.text}`).not.toMatch(/midnight/)
-    expect(due[0]!.challengeId).toBe(challengeId)
+    await group(t, ['Kin', 'Sam'], {}, { checkinDeadline: '22:00' })
+    expect(await t.mutation(internal.challengesInternal.claimDueReminders, { nowMs: at('2026-10-22', '21:35', BERLIN) })).toEqual([])
 
     const t2 = convexTest(schema, modules)
     await group(t2, ['Kin', 'Sam', 'Ana'])
-    const late = await t2.mutation(internal.challengesInternal.claimDueReminders, { nowMs: at('2026-10-22', '21:35', BERLIN) })
-    const lateMail = reminderEmail(late[0]!, SITE)
-    expect(lateMail.subject).toBe('Check in before midnight — Q4 push')
-    expect(lateMail.text).toMatch(/the group will see it/)
+    expect(await t2.mutation(internal.challengesInternal.claimDueReminders, { nowMs: at('2026-10-22', '21:35', BERLIN) })).toEqual([])
   })
 })
 
