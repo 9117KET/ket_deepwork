@@ -664,7 +664,11 @@ export function usePersistentState(): [AppState, (updater: (prev: AppState) => A
     if (payload.length === 0) return false
     syncDebug("sync: upserting", payload.length, "days; snapshot gens:", [...genSnapshot.entries()])
     try {
-      await upsertManyDays({ days: payload })
+      const result = await upsertManyDays({ days: payload })
+      // The server skips a day it cannot hold (an impossible date, or one far
+      // past any real size). It stays in localStorage; it is not re-queued
+      // here, because it would be refused the same way on every pass.
+      if (result?.skipped?.length) console.warn("[sync] days the server would not store:", result.skipped)
     } catch (err) {
       // Pending flags are deliberately left alone: an unsent day must stay
       // queued, or a transient failure becomes permanent data loss on every

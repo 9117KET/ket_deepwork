@@ -25,8 +25,10 @@ Closes S1 (Critical), S2 (High) and S3 (High) of `docs/SECURITY_BASELINE.md` (au
 - [x] AC3: an account whose stored email is a case or space variant of an `ADMIN_EMAILS` entry is
   not an admin; the exact lower-case one is.
 - [x] AC4: `send()` refuses any `to` that is not one address; nothing reaches nodemailer.
-- [x] AC5: `plannerDays.upsert` and `upsertMany` refuse an unreal or out-of-window date, more than
-  25 days, and an oversized day, writing nothing; an honest day and a 25-day batch are stored.
+- [x] AC5: `plannerDays.upsert` refuses an unreal or out-of-window date and an oversized day.
+  `upsertMany` refuses more than 25 days outright, and otherwise skips each such day, stores the
+  rest and returns the skipped dates, so one bad day can never stall a sync (a failed call keeps
+  every pending flag on the client).
 - [x] AC6: `userSettings.upsert` refuses an oversized write.
 
 ### Assumptions
@@ -36,6 +38,9 @@ Closes S1 (Critical), S2 (High) and S3 (High) of `docs/SECURITY_BASELINE.md` (au
   To check on the first deploy (dev first).
 - No honest day is near 100,000 characters (110 days were about 610 KB in June 2026, so a day is
   about 5.5 KB). A refused write keeps its pending flag, so nothing is lost locally.
+- The address rule refuses quotes and apostrophes (`o'brien@...`), which are legal but rare.
+  Loosen it if a real person is refused.
+- A skipped day stays in localStorage on the device that holds it and is not uploaded.
 - An account already made with a multi-address "email" keeps existing; it can no longer be mailed.
 
 ## 2. Design
@@ -45,7 +50,8 @@ Closes S1 (Critical), S2 (High) and S3 (High) of `docs/SECURITY_BASELINE.md` (au
   0.0.92, `Password.js:56`: the hook runs before the flow split and its `email` is the account
   id). No schema change, no new dependency.
 - **Client:** `AuthContext` sends sign-up emails trimmed and lower case; sign-in tries that form
-  first and the typed form second, so accounts made before the rule still open.
+  first and, on any failure, the typed form second (production redacts the library's errors, so
+  the reason for a failure cannot be read); accounts made before the rule still open.
 - **Deploy:** backend and client are compatible in either order. An old client signing up with
   capitals is told "Enter your email address in lower case." until the client ships.
 - **Rollback:** revert the commit and redeploy the backend. No data is changed by the patch.
@@ -67,10 +73,10 @@ Flags: 2 (changed functions `plannerDays.upsert`, `upsertMany`, `userSettings.up
 | Check | Command | Result |
 |---|---|---|
 | Failing test first | `vitest run convex/securityPatch.test.ts` before the fix | failed (modules missing) |
-| Convex tests | `npm run test:convex` | 21 files, 262 tests passed (17 new) |
-| Unit tests | `npm test` | 438 tests passed; `useWorkLog.test.ts` fails to load in this worktree only, because it has no `.env` with `VITE_CONVEX_URL` (CI sets one) |
+| Convex tests | `npm run test:convex` | 21 files, 263 tests passed (18 new) |
+| Unit tests | `VITE_CONVEX_URL=https://ci-placeholder.invalid npm test` (as CI sets it) | 30 files, 443 tests passed |
 | Typecheck | `npx tsc -b` | clean |
-| Lint | `npx eslint convex src/contexts` | clean |
+| Lint | `npm run lint` | clean |
 | Build | `npx vite build` | built |
 | Secrets scan | pattern grep on the diff | no match |
 
@@ -78,8 +84,11 @@ Refusal tests: `convex/securityPatch.test.ts` (sign-up through the public `signI
 variants, mail recipients, planner bounds, signed out) and `convex/_shared/emailAddress.test.ts`.
 
 Not run, and why:
-- End-to-end and a browser pass of sign-up and sign-in: needs a dev backend with this code
-  deployed, which is the owner's yes.
+- End-to-end: the guest suite was not run locally; CI runs it on the pull request. A browser pass
+  of sign-up and sign-in needs a dev backend with this code deployed, which is the owner's yes.
+- Production state: whether every `ADMIN_EMAILS` address already has an account (an unclaimed
+  one can still be registered by anyone, because email is not verified), and the largest stored
+  day. Read-only checks, on the owner's yes.
 - `/security-review`: the branch is stacked on unmerged PR #41, so its diff against `main` is not
   this change. To run once #41 is merged.
 - `/code-review` by a second reader: to run on the pull request.
