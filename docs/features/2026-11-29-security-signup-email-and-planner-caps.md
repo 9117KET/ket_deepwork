@@ -80,6 +80,18 @@ Flags: 2 (changed functions `plannerDays.upsert`, `upsertMany`, `userSettings.up
 | Build | `npx vite build` | built |
 | Secrets scan | pattern grep on the diff | no match |
 
+Read-only look at the deployments (2026-11-29, on the owner's yes; counts only, nothing written):
+
+| | dev | prod |
+|---|---|---|
+| Accounts, all with one lower-case address | 24 of 24 | 3 of 3 |
+| `ADMIN_EMAILS` entries with an exact account / with a variant account | none set | 1 of 1 / 0 |
+| Planner days, largest (characters of JSON), limit 100,000 | 71, 7,653 | 252, 8,618 |
+| Stored dates outside the window or not real | 0 | 0 |
+
+So the exact admin match keeps the owner an admin, nobody has used a variant address, and no
+stored day is near the limit.
+
 Refusal tests: `convex/securityPatch.test.ts` (sign-up through the public `signIn` action, admin
 variants, mail recipients, planner bounds, signed out) and `convex/_shared/emailAddress.test.ts`.
 
