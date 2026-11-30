@@ -10,6 +10,7 @@
 
 import type * as _shared_auth from "../_shared/auth.js";
 import type * as _shared_calendarTime from "../_shared/calendarTime.js";
+import type * as _shared_challengeDayRule from "../_shared/challengeDayRule.js";
 import type * as _shared_challengeGroup from "../_shared/challengeGroup.js";
 import type * as _shared_challengeInactivity from "../_shared/challengeInactivity.js";
 import type * as _shared_challengeMembers from "../_shared/challengeMembers.js";
@@ -46,6 +47,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   "_shared/auth": typeof _shared_auth;
   "_shared/calendarTime": typeof _shared_calendarTime;
+  "_shared/challengeDayRule": typeof _shared_challengeDayRule;
   "_shared/challengeGroup": typeof _shared_challengeGroup;
   "_shared/challengeInactivity": typeof _shared_challengeInactivity;
   "_shared/challengeMembers": typeof _shared_challengeMembers;
