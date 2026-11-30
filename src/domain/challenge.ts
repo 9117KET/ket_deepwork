@@ -14,6 +14,7 @@
 import type { DayState, HabitDefinition } from './types'
 import { computeDailyDeepWorkMinutes } from './stats'
 import { computeDayCompletion } from './dayCompletion'
+import { dayCounts, showedUp, type SummaryCounts } from '../../convex/_shared/challengeDayRule'
 
 export interface ChallengeSummary {
   top3: { title: string; isDone: boolean }[]
@@ -28,7 +29,7 @@ export interface ChallengeSummary {
   /**
    * Every visible task outside the Top 3 (the same set `tasksDone` and
    * `tasksTotal` count), so the partner sees the whole day. A task marked
-   * private ("Hide from partner") is left out and counted in `privateCount`.
+   * private ("Hide from challenge") is left out and counted in `privateCount`.
    * Optional: rows written before 7 Nov 2026 carry only the counts.
    */
   tasks?: { title: string; isDone: boolean }[]
@@ -66,6 +67,8 @@ export interface ChallengeDayLike {
   planSetAt?: number | null
   checkinAt?: number | null
   dontsBroken?: string[]
+  /** The published summary; its three counts say whether the day holds a task. */
+  summary?: SummaryCounts | null
 }
 
 const DAY_MS = 86_400_000
@@ -162,16 +165,19 @@ export function challengeDates(span: ChallengeSpan): string[] {
   return out
 }
 
-export type DayCellState = 'both' | 'plan' | 'checkin' | 'none' | 'future'
+/**
+ * One member's day on the grid. `full`: they showed up (locked in or checked
+ * in) and the day holds a task; that is the whole day, the check-in is
+ * optional. `noTasks`: they showed up on an empty list, which counts for
+ * nothing (the old rules allowed it; the server now refuses it). `none`:
+ * missed. The rule itself is `convex/_shared/challengeDayRule.ts`.
+ */
+export type DayCellState = 'full' | 'noTasks' | 'none' | 'future'
 
 export function dayCellState(row: ChallengeDayLike | undefined, date: string, todayIso: string): DayCellState {
   if (date > todayIso) return 'future'
-  const plan = Boolean(row?.planSetAt)
-  const checkin = Boolean(row?.checkinAt)
-  if (plan && checkin) return 'both'
-  if (plan) return 'plan'
-  if (checkin) return 'checkin'
-  return 'none'
+  if (dayCounts(row)) return 'full'
+  return showedUp(row) ? 'noTasks' : 'none'
 }
 
 /** A stamp's time of day, in the viewer's locale. */
@@ -240,17 +246,17 @@ function byDate<T extends ChallengeDayLike>(rows: T[]): Map<string, T> {
   return new Map(rows.map((r) => [r.date, r]))
 }
 
-/** Days in `dates` on which both members locked in a plan. */
+/** Days in `dates` that count for both members. */
 export function bothLockedDays(mine: ChallengeDayLike[], partner: ChallengeDayLike[], dates: string[]): number {
   const a = byDate(mine)
   const b = byDate(partner)
-  return dates.filter((d) => a.get(d)?.planSetAt && b.get(d)?.planSetAt).length
+  return dates.filter((d) => dayCounts(a.get(d)) && dayCounts(b.get(d))).length
 }
 
 /**
- * Consecutive days, ending at `untilIso`, on which both members both locked
- * in and checked in. An unfinished `untilIso` (today, usually) is skipped
- * rather than counted as a break.
+ * Consecutive days, ending at `untilIso`, that count for both members (each
+ * showed up and had a task). An unfinished `untilIso` (today, usually) is
+ * skipped rather than counted as a break.
  */
 export function jointStreak(
   mine: ChallengeDayLike[],
@@ -260,11 +266,7 @@ export function jointStreak(
 ): number {
   const a = byDate(mine)
   const b = byDate(partner)
-  const complete = (d: string) => {
-    const x = a.get(d)
-    const y = b.get(d)
-    return Boolean(x?.planSetAt && x?.checkinAt && y?.planSetAt && y?.checkinAt)
-  }
+  const complete = (d: string) => dayCounts(a.get(d)) && dayCounts(b.get(d))
   let ms = utcDay(untilIso)
   if (!complete(isoOfUtc(ms))) ms -= DAY_MS
   let streak = 0
@@ -290,7 +292,7 @@ export function formatShortDate(iso: string): string {
 
 /** One member's season so far, for the scoreboard. */
 export interface MemberSeason {
-  /** Days with both a plan and a check-in. */
+  /** Days that count: showed up, with at least one task. */
   fullDays: number
   /** Days of the span already reached, today included. */
   pastDays: number
@@ -301,13 +303,13 @@ export interface MemberSeason {
 }
 
 export function memberSeason(
-  rows: (ChallengeDayLike & { summary?: { deepWorkMinutes: number } })[],
+  rows: (ChallengeDayLike & { summary?: (SummaryCounts & { deepWorkMinutes: number }) | null })[],
   dates: string[],
   todayIso: string,
 ): MemberSeason {
   const rowsByDate = byDate(rows)
   const reached = dates.filter((d) => d <= todayIso)
-  const full = (d: string) => dayCellState(rowsByDate.get(d), d, todayIso) === 'both'
+  const full = (d: string) => dayCellState(rowsByDate.get(d), d, todayIso) === 'full'
   let i = reached.length - 1
   if (i >= 0 && !full(reached[i]!)) i--
   let streak = 0

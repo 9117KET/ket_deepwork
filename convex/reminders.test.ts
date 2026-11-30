@@ -91,21 +91,18 @@ describe('claimDueReminders', () => {
     expect(fifth).toEqual([plan('b@example.com', 'Sam')])
   })
 
-  test('a locked-in plan is left alone; the evening chases the check-in', async () => {
+  test('a locked-in plan is left alone, and nothing chases the check-in in the evening', async () => {
     const t = convexTest(schema, modules)
     // Lock-in takes only the member's own today.
     vi.useFakeTimers({ now: at('2026-10-22', '09:00', BERLIN), toFake: ['Date'] })
-    const { a, challengeId } = await pair(t)
-    await a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
+    const { a } = await pair(t)
+    await a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
     expect(await t.mutation(internal.challengesInternal.claimDueReminders, { nowMs: at('2026-10-22', '10:05', BERLIN) })).toEqual([])
 
+    // The check-in is optional (29 Nov 2026): 21:35 and 23:05 Berlin owe Kin nothing.
     const kin = (rows: Array<{ to: string }>) => rows.filter((r) => r.to === 'a@example.com')
-    const evening = await t.mutation(internal.challengesInternal.claimDueReminders, { nowMs: at('2026-10-22', '21:35', BERLIN) })
-    expect(kin(evening)).toMatchObject([{ kind: 'checkin', localDate: '2026-10-22' }])
-
-    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: emptySummary(), dontsBroken: [] })
-    const late = await t.mutation(internal.challengesInternal.claimDueReminders, { nowMs: at('2026-10-22', '23:05', BERLIN) })
-    expect(kin(late)).toEqual([])
+    expect(kin(await t.mutation(internal.challengesInternal.claimDueReminders, { nowMs: at('2026-10-22', '21:35', BERLIN) }))).toEqual([])
+    expect(kin(await t.mutation(internal.challengesInternal.claimDueReminders, { nowMs: at('2026-10-22', '23:05', BERLIN) }))).toEqual([])
   })
 
   test('a challenge everyone has outlived is ended and never emailed', async () => {
@@ -184,7 +181,7 @@ describe('nudgePartner', () => {
     await expect(a.as.mutation(api.challenges.nudgePartner, { challengeId })).rejects.toThrow(/again in/i)
 
     // Sam locks in (on Sam's own date); a nudge from Kin tomorrow is refused for a different reason.
-    await b.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
+    await b.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
     vi.setSystemTime(at('2026-10-23', '11:00', BERLIN))
     // 11:00 Berlin on the 23rd is 05:00 New York on the 23rd: Sam's new day, nothing locked in yet.
     await a.as.mutation(api.challenges.nudgePartner, { challengeId })
@@ -196,8 +193,8 @@ describe('nudgePartner', () => {
     const t = convexTest(schema, modules)
     const { a, b, challengeId } = await pair(t)
     vi.useFakeTimers({ now: at('2026-10-22', '11:00', BERLIN) })
-    await b.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
-    await expect(a.as.mutation(api.challenges.nudgePartner, { challengeId })).rejects.toThrow(/already locked in/i)
+    await b.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
+    await expect(a.as.mutation(api.challenges.nudgePartner, { challengeId })).rejects.toThrow(/already shown up/i)
     expect(sendMail).not.toHaveBeenCalled()
   })
 })

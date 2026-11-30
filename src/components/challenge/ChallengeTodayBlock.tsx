@@ -2,7 +2,8 @@
  * components/challenge/ChallengeTodayBlock.tsx
  *
  * Every running challenge on Today, one compact row each: its name, where
- * your partner stands, and what you still owe. Locking in is one act for the
+ * your partner stands (in a group, how many of the others have locked in),
+ * and what you still owe. Locking in is one act for the
  * whole day (the plan is the day, whoever is watching it), so there is one
  * "Lock in today's plan" above the rows while any of them is unlocked, and it
  * locks them all. Checking in is per challenge, because the don'ts and the
@@ -18,7 +19,9 @@ import type { ChallengeSummary } from '../../domain/challenge'
 import { formatShortDate } from '../../domain/challenge'
 import { activeCommitments, activeDonts, goalItemsOf } from '../../domain/challengeCommitments'
 import { countdownLine, countdownState } from '../../domain/challengeCountdown'
-import { partnerWho, warningSentence } from '../../domain/challengeList'
+import { NEEDS_TASK_HINT, warningSentence } from '../../domain/challengeList'
+import { showedUp, summaryTaskCount } from '../../../convex/_shared/challengeDayRule'
+import { othersWho } from '../../domain/challengeGroup'
 import { useTodayCards, type ChallengeEntry, type TodayRow } from '../../hooks/useChallenges'
 import { challengeErrorMessage, lockInPlan } from '../../services/challengeService'
 import { ErrorLine, WarningLine } from '../ui/Notices'
@@ -41,10 +44,9 @@ export function ChallengeTodayBlock({ active, now, summary, date }: ChallengeTod
 
   const running = rows.filter((r) => r.progress.phase === 'active')
   // Only once the rows have loaded: a button that vanishes a moment later is worse than none.
-  const unlocked = running.filter((r) => r.mine !== undefined && !r.mine?.planSetAt)
-  // Once every plan is locked, the next check-in owed becomes the one primary;
-  // the rest keep their quiet per-row Check in. While anything is unlocked, Lock in is the primary.
-  const nextCheckin = unlocked.length === 0 ? (running.find((r) => r.mine?.planSetAt && !r.mine.checkinAt) ?? null) : null
+  const unlocked = running.filter((r) => r.mine !== undefined && !showedUp(r.mine))
+  // The server refuses a lock-in or a check-in on a day with no task; say why before it does.
+  const hasTask = summaryTaskCount(summary) >= 1
   const open = rows.find((r) => r.entry.challenge.id === checkinFor) ?? null
 
   const lock = async () => {
@@ -77,27 +79,21 @@ export function ChallengeTodayBlock({ active, now, summary, date }: ChallengeTod
           <button
             type="button"
             onClick={() => void lock()}
-            disabled={locking}
+            disabled={locking || !hasTask}
+            aria-describedby={hasTask ? undefined : 'today-lock-needs-task'}
             className="touch-target inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-share-primary px-4 text-sm font-bold text-share-onPrimary transition-colors hover:bg-share-primaryContainer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg focus-visible:ring-offset-2 focus-visible:ring-offset-share-surfaceContainerLow disabled:opacity-60"
           >
             {locking ? 'Locking in…' : 'Lock in today’s plan'}
           </button>
+          {!hasTask && (
+            <p id="today-lock-needs-task" className="mt-1.5 text-caption text-share-onSurfaceVariant">
+              {NEEDS_TASK_HINT}
+            </p>
+          )}
           {running.length > 1 && (
             <p className="mt-1.5 text-caption text-share-onSurfaceVariant">One lock-in covers all {running.length} challenges.</p>
           )}
           {error && <ErrorLine className="mt-2" message={error} />}
-        </div>
-      )}
-
-      {nextCheckin && (
-        <div className="px-4 pb-3">
-          <button
-            type="button"
-            onClick={() => setCheckinFor(nextCheckin.entry.challenge.id)}
-            className="touch-target inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-share-primary px-4 text-sm font-bold text-share-onPrimary transition-colors hover:bg-share-primaryContainer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg focus-visible:ring-offset-2 focus-visible:ring-offset-share-surfaceContainerLow"
-          >
-            <span className="truncate">{running.length > 1 ? `Check in: ${nextCheckin.entry.challenge.name}` : 'Check in'}</span>
-          </button>
         </div>
       )}
 
@@ -108,8 +104,7 @@ export function ChallengeTodayBlock({ active, now, summary, date }: ChallengeTod
             row={row}
             myDate={date}
             now={now}
-            // The primary above already is this row's Check in.
-            showCheckin={row !== nextCheckin}
+            canCheckin={hasTask}
             onCheckin={() => setCheckinFor(row.entry.challenge.id)}
           />
         ))}
@@ -126,6 +121,7 @@ export function ChallengeTodayBlock({ active, now, summary, date }: ChallengeTod
           date={date}
           summary={summary}
           existing={open.mine ?? null}
+          otherCount={open.others.length}
           onClose={() => setCheckinFor(null)}
         />
       )}
@@ -137,17 +133,18 @@ function TodayChallengeRow({
   row,
   myDate,
   now,
-  showCheckin,
+  canCheckin,
   onCheckin,
 }: {
   row: TodayRow
   myDate: string
   /** The page's minute tick: this row counts down to the minute, never the second. */
   now: number
-  showCheckin: boolean
+  /** False while today has no task: the check-in would be refused. */
+  canCheckin: boolean
   onCheckin: () => void
 }) {
-  const { entry, progress, mine, partner } = row
+  const { entry, progress, mine } = row
   const { challenge } = entry
   const loading = mine === undefined
   const running = progress.phase === 'active'
@@ -168,7 +165,11 @@ function TodayChallengeRow({
   let status: string
   if (countdown === null) status = progress.phase === 'upcoming' ? `Starts ${formatShortDate(challenge.startDate)}` : 'Ended'
   else if (loading) status = 'Loading…'
-  else status = [partnerWho({ solo: challenge.solo, partnerName: entry.partner?.displayName ?? null, partnerDay: partner }), countdown].join(' · ')
+  else {
+    // One other member: their mark, as always. A group: "3 of 5 others locked in".
+    const who = othersWho({ solo: challenge.solo, others: row.others.map((o) => ({ name: o.member.displayName, day: o.day })) })
+    status = [who, countdown].join(' · ')
+  }
 
   return (
     <li className="px-4 py-2.5">
@@ -182,14 +183,17 @@ function TodayChallengeRow({
           </Link>
           <p className="mt-0.5 text-caption text-share-onSurfaceVariant">{status}</p>
         </div>
-        {running && !loading && showCheckin && (
-          <TextButton onClick={onCheckin} className="-mr-3 shrink-0">
+        {/* Optional, so it is never the primary and only appears once the day is locked. */}
+        {running && !loading && showedUp(mine) && (
+          <TextButton onClick={onCheckin} disabled={!canCheckin} className="-mr-3 shrink-0">
             {mine?.checkinAt ? 'Edit check-in' : 'Check in'}
           </TextButton>
         )}
       </div>
       {challenge.warning && (
-        <WarningLine className="mt-1.5 text-caption">{warningSentence(challenge.warning, entry.partner?.displayName ?? null, myDate)}</WarningLine>
+        <WarningLine className="mt-1.5 text-caption">
+          {warningSentence(challenge.warning, entry.partner?.displayName ?? null, myDate, challenge.memberCount ?? 1 + row.others.length)}
+        </WarningLine>
       )}
     </li>
   )

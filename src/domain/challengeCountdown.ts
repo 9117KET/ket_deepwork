@@ -8,10 +8,15 @@
 
 import type { ChallengeProgress, ChallengeSpan } from './challenge'
 
+/**
+ * `lock`: the plan is owed and its deadline is ahead. `late`: the deadline
+ * has passed and the member has still not shown up; a lock-in today still
+ * counts. `done`: they showed up (locked in, or checked in). The check-in is
+ * optional, so nothing ever counts down to it.
+ */
 export type CountdownState =
   | { kind: 'lock'; deadlineMs: number; msLeft: number }
-  | { kind: 'checkin'; deadlineMs: number; msLeft: number; planMissed: boolean }
-  | { kind: 'closed'; planMissed: boolean }
+  | { kind: 'late' }
   | { kind: 'done' }
   | { kind: 'idle' }
 
@@ -30,22 +35,18 @@ export function countdownState(args: {
   nowMs: number
   todayIso: string
   planDeadline: string
-  checkinDeadline: string
+  /** Kept for callers that pass the whole challenge; nothing is due at it any more. */
+  checkinDeadline?: string
   planSetAt: number | null | undefined
   checkinAt: number | null | undefined
   running: boolean
 }): CountdownState {
-  const { nowMs, todayIso, planDeadline, checkinDeadline, planSetAt, checkinAt, running } = args
+  const { nowMs, todayIso, planDeadline, planSetAt, checkinAt, running } = args
   if (!running) return { kind: 'idle' }
-  if (checkinAt != null) return { kind: 'done' }
+  if (planSetAt != null || checkinAt != null) return { kind: 'done' }
   const planAt = localDeadlineMs(todayIso, planDeadline)
-  const checkAt = localDeadlineMs(todayIso, checkinDeadline)
-  const planMissed = planSetAt == null
-  // A check-in without a plan is allowed, so once the plan deadline passes
-  // the countdown moves on; it never counts down to a deadline already gone.
-  if (planMissed && nowMs < planAt) return { kind: 'lock', deadlineMs: planAt, msLeft: planAt - nowMs }
-  if (nowMs < checkAt) return { kind: 'checkin', deadlineMs: checkAt, msLeft: checkAt - nowMs, planMissed }
-  return { kind: 'closed', planMissed }
+  if (nowMs < planAt) return { kind: 'lock', deadlineMs: planAt, msLeft: planAt - nowMs }
+  return { kind: 'late' }
 }
 
 /** "2:14:33": hours unpadded, minutes and seconds two digits, floored to the second. */
@@ -72,18 +73,15 @@ export function formatCountdownCoarse(msLeft: number): string {
 
 export function countdownLine(
   state: CountdownState,
-  deadlines: { planDeadline: string; checkinDeadline: string },
+  deadlines: { planDeadline: string },
   precise: boolean,
 ): string | null {
   const time = (ms: number) => (precise ? `${formatCountdown(ms)} left` : formatCountdownCoarse(ms))
-  const missed = (planMissed: boolean) => (planMissed ? ' · plan not locked' : '')
   switch (state.kind) {
     case 'lock':
       return `Lock in by ${deadlines.planDeadline} · ${time(state.msLeft)}`
-    case 'checkin':
-      return `Check in by ${deadlines.checkinDeadline} · ${time(state.msLeft)}${missed(state.planMissed)}`
-    case 'closed':
-      return `Check-in deadline passed${missed(state.planMissed)}`
+    case 'late':
+      return `Plan deadline ${deadlines.planDeadline} passed · you can still lock in today`
     case 'done':
       return 'Done for today'
     case 'idle':

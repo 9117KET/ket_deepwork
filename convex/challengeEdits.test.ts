@@ -124,7 +124,7 @@ describe('updateSpan: the rules', () => {
       "The end date can't be before today",
     )
     expect(await refusal(a.as.mutation(api.challenges.updateSpan, span(challengeId, { startDate: '2026-10-25' })))).toBe(
-      "The start can't move past 24 Oct, when the first lock-in or check-in was recorded",
+      "The start can't move past 24 Oct, when the first lock-in, check-in or mark was recorded",
     )
     expect(await refusal(a.as.mutation(api.challenges.updateSpan, span(challengeId, { startDate: '2026-10-01', endDate: '2027-10-02' })))).toBe(
       'A challenge can run for at most a year',
@@ -174,7 +174,7 @@ describe('updateSpan: a valid edit', () => {
     // Days on record: Kin locks in and checks in today, Sam syncs today, plus Kin's 20th.
     await a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: summary({ tasksTotal: 3 }) })
     const donts = (await me(a)).me.donts
-    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary(), note: 'ok', dontsBroken: [donts[0]!.id] })
+    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary({ tasksTotal: 1 }), note: 'ok', dontsBroken: [donts[0]!.id] })
     await b.as.mutation(api.challenges.syncDaySummary, { date: '2026-10-22', summary: summary({ tasksDone: 1 }), timezone: NY })
     await t.run(async (ctx) => {
       await ctx.db.insert('challengeDays', {
@@ -434,7 +434,7 @@ describe('checkIn and goalsKept', () => {
     const { a, challengeId } = await pair(t)
     const { goalItems: goals, donts } = (await me(a)).me
     await a.as.mutation(api.challenges.markDay, { challengeId, date: '2026-10-22', goalsKept: [goals[1]!.id] })
-    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary(), dontsBroken: [donts[0]!.id, donts[0]!.id] })
+    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary({ tasksTotal: 1 }), dontsBroken: [donts[0]!.id, donts[0]!.id] })
     let row = (await dayRow(t, a.id, '2026-10-22'))!
     expect(row.goalsKept).toEqual([goals[1]!.id])
     expect(row.dontsBroken).toEqual([donts[0]!.id])
@@ -443,7 +443,7 @@ describe('checkIn and goalsKept', () => {
     await a.as.mutation(api.challenges.checkIn, {
       challengeId,
       date: '2026-10-22',
-      summary: summary(),
+      summary: summary({ tasksTotal: 1 }),
       dontsBroken: [],
       goalsKept: [goals[0]!.id, goals[1]!.id, goals[0]!.id],
     })
@@ -452,11 +452,11 @@ describe('checkIn and goalsKept', () => {
     expect(row.dontsBroken).toEqual([])
 
     expect(
-      await refusal(a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary(), dontsBroken: ['made-up'] })),
+      await refusal(a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary({ tasksTotal: 1 }), dontsBroken: ['made-up'] })),
     ).toBe("Unknown don't")
     expect(
       await refusal(
-        a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary(), dontsBroken: [], goalsKept: ['made-up'] }),
+        a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary({ tasksTotal: 1 }), dontsBroken: [], goalsKept: ['made-up'] }),
       ),
     ).toBe('Unknown goal')
   })
@@ -488,10 +488,10 @@ describe('planned and done minutes', () => {
 
     // An old client: no minutes at all, on every writer.
     await b.as.mutation(api.challenges.syncDaySummary, { date: '2026-10-22', summary: summary(), timezone: NY })
-    await b.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: summary() })
-    await b.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary(), dontsBroken: [] })
+    await b.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: summary({ tasksTotal: 1 }) })
+    await b.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary({ tasksTotal: 1 }), dontsBroken: [] })
     const sams = (await dayRow(t, b.id, '2026-10-22'))!.summary
-    expect(sams).toEqual(emptySummary())
+    expect(sams).toEqual({ ...emptySummary(), tasksTotal: 1 })
     expect(sams).not.toHaveProperty('plannedMinutes')
   })
 })

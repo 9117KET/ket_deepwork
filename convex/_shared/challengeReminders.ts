@@ -7,9 +7,9 @@
  *
  * A reminder is owed when the member's *local* clock is past a deadline and
  * the day's row carries no stamp for it. Repeats are spaced and capped per
- * day, so a forgotten plan costs four emails, not forty. After 21:30 only the
- * check-in is chased: one email per slot, and what matters at night is the
- * check-in.
+ * day, so a forgotten plan costs four emails, not forty. Only the plan is
+ * chased, from its deadline until 21:30: the check-in is optional (29 Nov
+ * 2026), and a member who has shown up either way owes the day nothing.
  */
 
 import { tzOffsetMs } from "./calendarTime"
@@ -17,17 +17,20 @@ import { tzOffsetMs } from "./calendarTime"
 /** Plan reminders: from the plan deadline, every two hours, four at most. */
 export const PLAN_REPEAT_MIN = 120
 export const PLAN_MAX_PER_DAY = 4
-/** Check-in reminders: from 21:30 local, every 90 minutes, two at most. */
+/**
+ * 21:30 local: where the evening starts. Plan reminders stop here, and a
+ * check-in deadline must fall after it. Check-in reminders used to start
+ * here; none are sent any more.
+ */
 export const CHECKIN_START = "21:30"
-export const CHECKIN_REPEAT_MIN = 90
-export const CHECKIN_MAX_PER_DAY = 2
 
 /**
  * What an email from the sweep is about. `reminderDecision` only ever returns
- * "plan" or "checkin"; "warning" and "closed" come from the inactivity rules
+ * "plan" or "checkin"; "warning", "closed" and "dropped" (a quiet member
+ * dropped from a group of three or more) come from the inactivity rules
  * (`challengeInactivity.ts`), sent through the same claim-then-send path.
  */
-export type ReminderKind = "plan" | "checkin" | "warning" | "closed"
+export type ReminderKind = "plan" | "checkin" | "warning" | "closed" | "dropped"
 
 export interface ReminderDayRow {
   planSetAt?: number
@@ -78,18 +81,11 @@ export function reminderDecision(args: {
   const sent = args.dayRow?.remindersSent ?? { plan: 0, checkin: 0 }
   const sinceLastMin = sent.lastAt == null ? Number.POSITIVE_INFINITY : (args.nowMs - sent.lastAt) / 60_000
 
-  const checkinStart = hhmmToMinutes(CHECKIN_START)
-  const checkinDeadline = hhmmToMinutes(args.checkinDeadline)
-  if (minutes >= checkinStart && minutes < checkinDeadline) {
-    if (!args.dayRow?.checkinAt && sent.checkin < CHECKIN_MAX_PER_DAY && sinceLastMin >= CHECKIN_REPEAT_MIN) {
-      return { kind: "checkin", localDate: date }
-    }
-    return null
-  }
-
+  const quietFrom = hhmmToMinutes(CHECKIN_START)
   const planDeadline = hhmmToMinutes(args.planDeadline)
-  if (minutes >= planDeadline && minutes < checkinStart) {
-    if (!args.dayRow?.planSetAt && sent.plan < PLAN_MAX_PER_DAY && sinceLastMin >= PLAN_REPEAT_MIN) {
+  if (minutes >= planDeadline && minutes < quietFrom) {
+    const shownUp = Boolean(args.dayRow?.planSetAt || args.dayRow?.checkinAt)
+    if (!shownUp && sent.plan < PLAN_MAX_PER_DAY && sinceLastMin >= PLAN_REPEAT_MIN) {
       return { kind: "plan", localDate: date }
     }
   }

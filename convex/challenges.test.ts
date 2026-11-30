@@ -96,7 +96,9 @@ describe('setup', () => {
 })
 
 describe('invites', () => {
-  test('an invite link previews without auth, is accepted once, and a third person finds it full', async () => {
+  // Rewritten for groups (2026-11-11): a third person is no longer refused for a challenge of two;
+  // they need a fresh link, since each link is one seat. The cap of eight is pinned in challengeGroups.test.ts.
+  test('an invite link previews without auth, is accepted once, and a third person needs a fresh link', async () => {
     const t = convexTest(schema, modules)
     const a = await signUp(t, 'a@example.com')
     const b = await signUp(t, 'b@example.com')
@@ -114,6 +116,8 @@ describe('invites', () => {
       inviterName: 'Kin',
       inviterGoals: ['Ship the thesis draft', 'Run 3x a week'],
       inviterDonts: ['No doomscrolling past 30 min', 'No alcohol'],
+      memberCount: 1,
+      capacity: 8,
     })
     expect(await t.query(api.challenges.invitePreview, { token: 'nope' })).toMatchObject({ status: 'notFound' })
 
@@ -126,9 +130,13 @@ describe('invites', () => {
     await expect(
       c.as.mutation(api.challenges.acceptInvite, { token: first.token, timezone: NY, displayName: 'Cy' }),
     ).rejects.toThrow(/already been used/i)
-    await expect(a.as.mutation(api.challenges.createInvite, { challengeId })).rejects.toThrow(/two members/i)
     // Accepting again as a member is a no-op, not an error.
     await b.as.mutation(api.challenges.acceptInvite, { token: first.token, timezone: NY, displayName: 'Sam' })
+    // Seats remain: a fresh link lets the third person in.
+    const fresh = await a.as.mutation(api.challenges.createInvite, { challengeId })
+    expect(fresh.token).not.toBe(first.token)
+    await c.as.mutation(api.challenges.acceptInvite, { token: fresh.token, timezone: NY, displayName: 'Cy' })
+    expect((await a.as.query(api.challenges.myChallenges, {}))[0]!.challenge.memberCount).toBe(3)
   })
 
   test('an expired invite is refused', async () => {
@@ -192,7 +200,7 @@ describe('the day', () => {
     await a.as.mutation(api.challenges.syncDaySummary, { date: '2026-10-22', summary: summary({ tasksTotal: 6 }), timezone: BERLIN })
     const cards = await a.as.query(api.challenges.dayCards, { challengeId, myDate: '2026-10-22', partnerDate: '2026-10-22' })
     expect(cards?.mine).toMatchObject({ planSetAt: first.planSetAt, summary: { tasksTotal: 6 } })
-    await expect(a.as.mutation(api.challenges.lockInPlan, { date: '2027-01-01', summary: summary() })).rejects.toThrow(/outside/i)
+    await expect(a.as.mutation(api.challenges.lockInPlan, { date: '2027-01-01', summary: summary({ tasksTotal: 1 }) })).rejects.toThrow(/outside/i)
   })
 
   test('check-in stores the note and confession, rejects unknown don\'ts, keeps the first time', async () => {
@@ -200,19 +208,19 @@ describe('the day', () => {
     const { a, b, challengeId } = await pair(t)
     const donts = (((await a.as.query(api.challenges.myChallenges, {}))[0] ?? null))!.me.donts
     await expect(
-      a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary(), note: 'ok', dontsBroken: ['made-up'] }),
+      a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary({ tasksTotal: 1 }), note: 'ok', dontsBroken: ['made-up'] }),
     ).rejects.toThrow(/unknown don't/i)
     const first = await a.as.mutation(api.challenges.checkIn, {
       challengeId,
       date: '2026-10-22',
-      summary: summary({ deepWorkMinutes: 90 }),
+      summary: summary({ deepWorkMinutes: 90, tasksTotal: 1 }),
       note: 'Solid day.',
       dontsBroken: [donts[0]!.id, donts[0]!.id],
     })
     const seen = await b.as.query(api.challenges.dayCards, { challengeId, myDate: '2026-10-22', partnerDate: '2026-10-22' })
     expect(seen?.partner).toEqual({
       date: '2026-10-22',
-      summary: summary({ deepWorkMinutes: 90 }),
+      summary: summary({ deepWorkMinutes: 90, tasksTotal: 1 }),
       summaryUpdatedAt: expect.any(Number),
       planSetAt: null,
       checkinAt: first.checkinAt,
@@ -220,7 +228,7 @@ describe('the day', () => {
       dontsBroken: [donts[0]!.id],
       goalsKept: [],
     })
-    const second = await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary(), dontsBroken: [] })
+    const second = await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary({ tasksTotal: 1 }), dontsBroken: [] })
     expect(second.checkinAt).toBe(first.checkinAt)
     const again = await b.as.query(api.challenges.dayCards, { challengeId, myDate: '2026-10-22', partnerDate: '2026-10-22' })
     expect(again?.partner).toMatchObject({ note: null, dontsBroken: [] })
@@ -245,9 +253,9 @@ describe('the day', () => {
     const { a, b, challengeId } = await pair(t)
     for (const day of [20, 21, 22]) {
       vi.setSystemTime(Date.UTC(2026, 9, day, 10, 0))
-      await a.as.mutation(api.challenges.lockInPlan, { date: `2026-10-${day}`, summary: summary() })
+      await a.as.mutation(api.challenges.lockInPlan, { date: `2026-10-${day}`, summary: summary({ tasksTotal: 1 }) })
     }
-    await b.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-21', summary: summary(), dontsBroken: [] })
+    await b.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-21', summary: summary({ tasksTotal: 1 }), dontsBroken: [] })
     const hist = await a.as.query(api.challenges.history, { challengeId, toDate: '2026-10-21' })
     expect(hist?.mine.map((d) => d.date)).toEqual(['2026-10-20', '2026-10-21'])
     expect(hist?.partner.map((d) => d.date)).toEqual(['2026-10-21'])
@@ -272,7 +280,7 @@ describe('leaving', () => {
   test('the partner leaving keeps it running; the creator then leaving ends it; rows stay', async () => {
     const t = convexTest(schema, modules)
     const { a, b, challengeId } = await pair(t)
-    await b.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: summary() })
+    await b.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: summary({ tasksTotal: 1 }) })
     await b.as.mutation(api.challenges.leaveChallenge, { challengeId })
     expect(((await b.as.query(api.challenges.myChallenges, {}))[0] ?? null)).toBeNull()
     const alone = ((await a.as.query(api.challenges.myChallenges, {}))[0] ?? null)
@@ -302,8 +310,8 @@ describe('auth guards', () => {
     await expect(t.mutation(api.challenges.createInvite, { challengeId })).rejects.toThrow(/not authenticated/i)
     await expect(t.mutation(api.challenges.acceptInvite, { token: 'x', timezone: BERLIN, displayName: 'x' })).rejects.toThrow(/not authenticated/i)
     await expect(t.mutation(api.challenges.syncDaySummary, { date: '2026-10-22', summary: summary(), timezone: BERLIN })).rejects.toThrow(/not authenticated/i)
-    await expect(t.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: summary() })).rejects.toThrow(/not authenticated/i)
-    await expect(t.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary(), dontsBroken: [] })).rejects.toThrow(/not authenticated/i)
+    await expect(t.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: summary({ tasksTotal: 1 }) })).rejects.toThrow(/not authenticated/i)
+    await expect(t.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary({ tasksTotal: 1 }), dontsBroken: [] })).rejects.toThrow(/not authenticated/i)
     await expect(t.mutation(api.challenges.leaveChallenge, { challengeId })).rejects.toThrow(/not authenticated/i)
     await expect(t.mutation(api.challenges.nudgePartner, { challengeId })).rejects.toThrow(/not authenticated/i)
     expect(((await t.query(api.challenges.myChallenges, {}))[0] ?? null)).toBeNull()
@@ -317,9 +325,9 @@ describe('auth guards', () => {
     const t = convexTest(schema, modules)
     const { challengeId } = await pair(t)
     const c = await signUp(t, 'c@example.com')
-    await expect(c.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: summary() })).rejects.toThrow(/not in a challenge/i)
-    await expect(c.as.mutation(api.challenges.lockInPlan, { challengeId, date: '2026-10-22', summary: summary() })).rejects.toThrow(/not in this challenge/i)
-    await expect(c.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary(), dontsBroken: [] })).rejects.toThrow(/not in this challenge/i)
+    await expect(c.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: summary({ tasksTotal: 1 }) })).rejects.toThrow(/not in a challenge/i)
+    await expect(c.as.mutation(api.challenges.lockInPlan, { challengeId, date: '2026-10-22', summary: summary({ tasksTotal: 1 }) })).rejects.toThrow(/not in this challenge/i)
+    await expect(c.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: summary({ tasksTotal: 1 }), dontsBroken: [] })).rejects.toThrow(/not in this challenge/i)
     expect(await c.as.query(api.challenges.dayCards, { challengeId, myDate: '2026-10-22', partnerDate: '2026-10-22' })).toBeNull()
     expect(await c.as.query(api.challenges.history, { challengeId, toDate: '2026-10-22' })).toBeNull()
     expect(await c.as.query(api.challenges.todayCards, { myDate: '2026-10-22', cards: [{ challengeId, partnerDate: '2026-10-22' }] })).toEqual([])

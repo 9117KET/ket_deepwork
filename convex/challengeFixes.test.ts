@@ -71,7 +71,7 @@ describe('refusals are sentences', () => {
   test('an expected state throws ConvexError({ code, message })', async () => {
     const t = convexTest(schema, modules)
     const a = await signUp(t, 'a@example.com')
-    expect(await refusal(a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() }))).toEqual({
+    expect(await refusal(a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } }))).toEqual({
       code: 'challenge',
       message: 'You are not in a challenge',
     })
@@ -80,10 +80,10 @@ describe('refusals are sentences', () => {
   test('a nudge refused by the rules carries its own code', async () => {
     const t = convexTest(schema, modules)
     const { a, b, challengeId } = await pair(t)
-    await b.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
+    await b.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
     expect(await refusal(a.as.mutation(api.challenges.nudgePartner, { challengeId }))).toEqual({
       code: NUDGE_RULE_CODE,
-      message: 'They have already locked in their plan',
+      message: 'They have already shown up today',
     })
   })
 })
@@ -92,7 +92,7 @@ describe('the finished season stays readable', () => {
   test('an ended challenge is still returned; a new one can be started beside it', async () => {
     const t = convexTest(schema, modules)
     const { a, challengeId } = await pair(t)
-    await a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
+    await a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
     await t.run(async (ctx) => {
       const [challenge] = await ctx.db.query('challenges').collect()
       await ctx.db.patch(challenge!._id, { status: 'ended' })
@@ -107,10 +107,10 @@ describe('the finished season stays readable', () => {
     expect(await a.as.query(api.challenges.dayCards, { challengeId, myDate: '2026-10-22', partnerDate: '2026-10-22' })).not.toBeNull()
 
     // Writes see only active challenges: the ended one cannot be written to, and does not block a new one.
-    await expect(a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })).rejects.toThrow(/not in a challenge/i)
-    await expect(a.as.mutation(api.challenges.lockInPlan, { challengeId, date: '2026-10-22', summary: emptySummary() })).rejects.toThrow(/challenge has ended/i)
+    await expect(a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })).rejects.toThrow(/not in a challenge/i)
+    await expect(a.as.mutation(api.challenges.lockInPlan, { challengeId, date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })).rejects.toThrow(/challenge has ended/i)
     await expect(
-      a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: emptySummary(), dontsBroken: [] }),
+      a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 }, dontsBroken: [] }),
     ).rejects.toThrow(/challenge has ended/i)
     await a.as.mutation(api.challenges.createChallenge, { ...setup, name: 'Next', timezone: LONDON, displayName: 'Kin' })
     expect((((await a.as.query(api.challenges.myChallenges, {}))[0] ?? null))?.challenge).toMatchObject({ name: 'Next', status: 'active' })
@@ -129,7 +129,7 @@ describe('history to the partner\'s yesterday', () => {
     const { a, b, challengeId } = await pair(t)
     // 20:00 London on 22 Oct is 04:00 on 23 Oct in Tokyo: Sam checks in for their 22nd.
     vi.setSystemTime(at('2026-10-22', '20:00', LONDON))
-    await b.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: emptySummary(), dontsBroken: [] })
+    await b.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 }, dontsBroken: [] })
 
     // Kin's yesterday is the 21st; Sam's yesterday is the 22nd.
     const both = await a.as.query(api.challenges.history, { challengeId, toDate: '2026-10-21', partnerToDate: '2026-10-22' })
@@ -156,17 +156,17 @@ describe('the planner publishes only today', () => {
   test('lock-in takes today only; check-in today or yesterday', async () => {
     const t = convexTest(schema, modules)
     const { a, challengeId } = await pair(t)
-    expect(await refusal(a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-21', summary: emptySummary() }))).toEqual({
+    expect(await refusal(a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-21', summary: { ...emptySummary(), tasksTotal: 1 } }))).toEqual({
       code: 'challenge',
       message: 'You can only lock in today',
     })
-    await a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: emptySummary() })
-    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-21', summary: emptySummary(), dontsBroken: [] })
+    await a.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
+    await a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-21', summary: { ...emptySummary(), tasksTotal: 1 }, dontsBroken: [] })
     await expect(
-      a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-20', summary: emptySummary(), dontsBroken: [] }),
+      a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-20', summary: { ...emptySummary(), tasksTotal: 1 }, dontsBroken: [] }),
     ).rejects.toThrow(/only check in for today or yesterday/i)
     await expect(
-      a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-23', summary: emptySummary(), dontsBroken: [] }),
+      a.as.mutation(api.challenges.checkIn, { challengeId, date: '2026-10-23', summary: { ...emptySummary(), tasksTotal: 1 }, dontsBroken: [] }),
     ).rejects.toThrow(/only check in for today or yesterday/i)
   })
 })

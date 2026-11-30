@@ -217,12 +217,34 @@ describe('challengeProgress', () => {
 })
 
 describe('dayCellState', () => {
-  it('reads the stamps', () => {
+  const tasks = { top3: [], tasksTotal: 1, privateCount: 0 }
+  const empty = { top3: [], tasksTotal: 0, privateCount: 0 }
+
+  it('a day still to come, and a day nobody touched', () => {
     expect(dayCellState(undefined, '2026-10-30', '2026-10-22')).toBe('future')
     expect(dayCellState(undefined, '2026-10-20', '2026-10-22')).toBe('none')
-    expect(dayCellState({ date: 'x', planSetAt: 1 }, '2026-10-20', '2026-10-22')).toBe('plan')
-    expect(dayCellState({ date: 'x', checkinAt: 1 }, '2026-10-20', '2026-10-22')).toBe('checkin')
-    expect(dayCellState({ date: 'x', planSetAt: 1, checkinAt: 2 }, '2026-10-22', '2026-10-22')).toBe('both')
+    expect(dayCellState({ date: 'x', summary: tasks }, '2026-10-20', '2026-10-22')).toBe('none')
+  })
+
+  it('a lock-in with a task is a full day, with no check-in', () => {
+    expect(dayCellState({ date: 'x', planSetAt: 1, summary: tasks }, '2026-10-20', '2026-10-22')).toBe('full')
+    expect(dayCellState({ date: 'x', planSetAt: 1, checkinAt: 2, summary: tasks }, '2026-10-22', '2026-10-22')).toBe('full')
+  })
+
+  it('a check-in with a task is a full day, with no lock-in', () => {
+    expect(dayCellState({ date: 'x', checkinAt: 1, summary: tasks }, '2026-10-20', '2026-10-22')).toBe('full')
+  })
+
+  it('a day stamped with no task written does not count, on any past day', () => {
+    expect(dayCellState({ date: 'x', planSetAt: 1, checkinAt: 2, summary: empty }, '2026-10-01', '2026-10-22')).toBe('noTasks')
+    expect(dayCellState({ date: 'x', planSetAt: 1 }, '2026-10-20', '2026-10-22')).toBe('noTasks')
+    expect(dayCellState({ date: 'x', checkinAt: 1, summary: empty }, '2026-10-20', '2026-10-22')).toBe('noTasks')
+  })
+
+  it('a row from before 7 Nov 2026 carries counts and no task list, and still counts', () => {
+    const old = { top3: [{ title: 'Write', isDone: true }], tasksDone: 0, tasksTotal: 0, privateCount: 0 }
+    expect(dayCellState({ date: 'x', planSetAt: 1, summary: old }, '2026-10-20', '2026-10-22')).toBe('full')
+    expect(dayCellState({ date: 'x', planSetAt: 1, summary: { top3: [], tasksTotal: 0, privateCount: 2 } }, '2026-10-20', '2026-10-22')).toBe('full')
   })
 })
 
@@ -282,18 +304,21 @@ describe('extractInviteToken', () => {
 })
 
 describe('week tallies', () => {
-  const both = (date: string) => ({ date, planSetAt: 1, checkinAt: 2 })
-  const planOnly = (date: string) => ({ date, planSetAt: 1 })
+  const tasks = { top3: [], tasksTotal: 1, privateCount: 0 }
+  const both = (date: string) => ({ date, planSetAt: 1, checkinAt: 2, summary: tasks })
+  const planOnly = (date: string) => ({ date, planSetAt: 1, summary: tasks })
+  const emptyDay = (date: string) => ({ date, planSetAt: 1, checkinAt: 2, summary: { top3: [], tasksTotal: 0, privateCount: 0 } })
 
-  it('bothLockedDays counts days both members locked in', () => {
-    const mine = [planOnly('2026-10-19'), both('2026-10-20'), both('2026-10-21')]
+  it('bothLockedDays counts the days that count for both members', () => {
+    const mine = [planOnly('2026-10-19'), both('2026-10-20'), both('2026-10-21'), emptyDay('2026-10-22')]
     const partner = [both('2026-10-20'), planOnly('2026-10-21'), planOnly('2026-10-22')]
     expect(bothLockedDays(mine, partner, ['2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22'])).toBe(2)
   })
 
-  it('jointStreak walks back from an unfinished today without breaking on it', () => {
-    const mine = [both('2026-10-19'), both('2026-10-20'), both('2026-10-21'), planOnly('2026-10-22')]
-    const partner = [both('2026-10-19'), both('2026-10-20'), both('2026-10-21'), both('2026-10-22')]
+  it('jointStreak counts a locked plan as the whole day, and walks back from an unfinished today', () => {
+    const mine = [both('2026-10-19'), planOnly('2026-10-20'), both('2026-10-21')]
+    const partner = [both('2026-10-19'), both('2026-10-20'), planOnly('2026-10-21'), both('2026-10-22')]
+    // Today (the 22nd) is unfinished for me: skipped, not a break.
     expect(jointStreak(mine, partner, '2026-10-22', '2026-10-01')).toBe(3)
     expect(jointStreak(mine, partner, '2026-10-21', '2026-10-01')).toBe(3)
     expect(jointStreak(mine, [], '2026-10-22', '2026-10-01')).toBe(0)
@@ -301,6 +326,8 @@ describe('week tallies', () => {
     expect(jointStreak([...mine, both('2026-10-17')], [...partner, both('2026-10-17')], '2026-10-22', '2026-10-01')).toBe(3)
     // The span's first day is the floor.
     expect(jointStreak(mine, partner, '2026-10-22', '2026-10-21')).toBe(1)
+    // A day stamped on an empty list breaks the run.
+    expect(jointStreak([both('2026-10-19'), emptyDay('2026-10-20'), both('2026-10-21')], partner, '2026-10-21', '2026-10-01')).toBe(1)
   })
 })
 
@@ -325,7 +352,7 @@ describe('reviewWeekElapsed', () => {
 
 describe('the Review streak for a past week', () => {
   it('counts back from the week\'s end, not from today', () => {
-    const done = (date: string) => ({ date, planSetAt: 1, checkinAt: 2, dontsBroken: [] })
+    const done = (date: string) => ({ date, planSetAt: 1, checkinAt: 2, dontsBroken: [], summary: { top3: [], tasksTotal: 1, privateCount: 0 } })
     const rows = ['2026-10-02', '2026-10-03', '2026-10-04'].map(done)
     // From the week's end the streak is three; from a later today with nothing logged it would be 0.
     expect(jointStreak(rows, rows, '2026-10-04', '2026-10-01')).toBe(3)
@@ -335,15 +362,22 @@ describe('the Review streak for a past week', () => {
 
 describe('memberSeason', () => {
   const dates = ['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05']
-  const full = (date: string, deep = 0) => ({ date, planSetAt: 1, checkinAt: 2, summary: { deepWorkMinutes: deep } })
+  const full = (date: string, deep = 0) => ({ date, planSetAt: 1, summary: { top3: [], tasksTotal: 2, privateCount: 0, deepWorkMinutes: deep } })
+  /** Both acts, no task: what the old rules scored as a full day. */
+  const stamped = (date: string, deep = 0) => ({ date, planSetAt: 1, checkinAt: 2, summary: { top3: [], tasksTotal: 0, privateCount: 0, deepWorkMinutes: deep } })
 
   it('counts full days, reached days and deep work up to today', () => {
-    const rows = [full('2026-10-01', 60), { date: '2026-10-02', planSetAt: 1 }, full('2026-10-03', 30), full('2026-10-05', 999)]
+    const rows = [full('2026-10-01', 60), stamped('2026-10-02'), full('2026-10-03', 30), full('2026-10-05', 999)]
     expect(memberSeason(rows, dates, '2026-10-04')).toEqual({ fullDays: 2, pastDays: 4, streak: 1, deepMinutes: 90 })
   })
 
+  it('a locked plan with a task is a full day without a check-in; a day stamped on an empty list is not', () => {
+    expect(memberSeason([full('2026-10-01'), full('2026-10-02')], dates, '2026-10-02')).toMatchObject({ fullDays: 2, streak: 2 })
+    expect(memberSeason([stamped('2026-10-01'), stamped('2026-10-02')], dates, '2026-10-02')).toMatchObject({ fullDays: 0, streak: 0 })
+  })
+
   it('the streak skips an unfinished today and stops at a gap', () => {
-    const rows = [full('2026-10-01'), full('2026-10-03'), full('2026-10-04'), { date: '2026-10-05', planSetAt: 1 }]
+    const rows = [full('2026-10-01'), full('2026-10-03'), full('2026-10-04')]
     expect(memberSeason(rows, dates, '2026-10-05').streak).toBe(2)
     expect(memberSeason([...rows, full('2026-10-05')], dates, '2026-10-05').streak).toBe(3)
   })
