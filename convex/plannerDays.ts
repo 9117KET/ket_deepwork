@@ -1,6 +1,14 @@
 import { mutation, query } from "./_generated/server"
 import { v } from "convex/values"
+import { ConvexError } from "convex/values"
 import { getUserId } from "./_shared/auth"
+import { MAX_DAYS_PER_CALL, plannerDayProblem } from "./_shared/plannerLimits"
+
+/** Refuse a day the planner cannot hold, as a sentence (a plain Error is redacted in production). */
+function assertDay(day: { date: string }, now: number): void {
+  const problem = plannerDayProblem(day, now)
+  if (problem) throw new ConvexError({ code: "plannerLimit", message: problem })
+}
 
 /**
  * Every day the user has, as one reactive subscription.
@@ -105,6 +113,7 @@ export const upsert = mutation({
     const identity = await ctx.auth.getUserIdentity()
     if (!identity) throw new Error("Not authenticated")
     const userId = getUserId(identity.subject)
+    assertDay(args, Date.now())
     const existing = await ctx.db
       .query("plannerDays")
       .withIndex("by_user_date", (q) => q.eq("userId", userId).eq("date", args.date))
@@ -124,7 +133,19 @@ export const upsertMany = mutation({
     const identity = await ctx.auth.getUserIdentity()
     if (!identity) throw new Error("Not authenticated")
     const userId = getUserId(identity.subject)
+    if (args.days.length > MAX_DAYS_PER_CALL) {
+      throw new ConvexError({ code: "plannerLimit", message: `Send at most ${MAX_DAYS_PER_CALL} days at a time` })
+    }
+    // A day the planner cannot hold is skipped, not thrown: the client keeps
+    // every pending flag when a call fails, so one refused day would otherwise
+    // be re-sent and refused forever and take the rest of the sync with it.
+    const now = Date.now()
+    const skipped: string[] = []
     for (const day of args.days) {
+      if (plannerDayProblem(day, now)) {
+        skipped.push(day.date.slice(0, 32))
+        continue
+      }
       const existing = await ctx.db
         .query("plannerDays")
         .withIndex("by_user_date", (q) => q.eq("userId", userId).eq("date", day.date))
@@ -136,6 +157,7 @@ export const upsertMany = mutation({
         await ctx.db.insert("plannerDays", { ...day, userId })
       }
     }
+    return { skipped }
   },
 })
 

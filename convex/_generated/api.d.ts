@@ -10,13 +10,18 @@
 
 import type * as _shared_auth from "../_shared/auth.js";
 import type * as _shared_calendarTime from "../_shared/calendarTime.js";
+import type * as _shared_challengeGroup from "../_shared/challengeGroup.js";
 import type * as _shared_challengeInactivity from "../_shared/challengeInactivity.js";
+import type * as _shared_challengeMembers from "../_shared/challengeMembers.js";
 import type * as _shared_challengeNudges from "../_shared/challengeNudges.js";
 import type * as _shared_challengeReminders from "../_shared/challengeReminders.js";
 import type * as _shared_challengeValidators from "../_shared/challengeValidators.js";
 import type * as _shared_crypto from "../_shared/crypto.js";
+import type * as _shared_emailAddress from "../_shared/emailAddress.js";
 import type * as _shared_freeSlot from "../_shared/freeSlot.js";
 import type * as _shared_google from "../_shared/google.js";
+import type * as _shared_plannerLimits from "../_shared/plannerLimits.js";
+import type * as _shared_signUpProfile from "../_shared/signUpProfile.js";
 import type * as _shared_taskSync from "../_shared/taskSync.js";
 import type * as auth from "../auth.js";
 import type * as calendar from "../calendar.js";
@@ -41,13 +46,18 @@ import type {
 declare const fullApi: ApiFromModules<{
   "_shared/auth": typeof _shared_auth;
   "_shared/calendarTime": typeof _shared_calendarTime;
+  "_shared/challengeGroup": typeof _shared_challengeGroup;
   "_shared/challengeInactivity": typeof _shared_challengeInactivity;
+  "_shared/challengeMembers": typeof _shared_challengeMembers;
   "_shared/challengeNudges": typeof _shared_challengeNudges;
   "_shared/challengeReminders": typeof _shared_challengeReminders;
   "_shared/challengeValidators": typeof _shared_challengeValidators;
   "_shared/crypto": typeof _shared_crypto;
+  "_shared/emailAddress": typeof _shared_emailAddress;
   "_shared/freeSlot": typeof _shared_freeSlot;
   "_shared/google": typeof _shared_google;
+  "_shared/plannerLimits": typeof _shared_plannerLimits;
+  "_shared/signUpProfile": typeof _shared_signUpProfile;
   "_shared/taskSync": typeof _shared_taskSync;
   auth: typeof auth;
   calendar: typeof calendar;

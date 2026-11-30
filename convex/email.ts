@@ -25,6 +25,7 @@
 import { internalAction } from "./_generated/server"
 import { v } from "convex/values"
 import nodemailer from "nodemailer"
+import { isSingleEmailAddress } from "./_shared/emailAddress"
 
 interface Mail {
   to: string
@@ -34,6 +35,9 @@ interface Mail {
 }
 
 async function send(mail: Mail): Promise<void> {
+  // nodemailer splits "a@x.com, b@y.com" into two recipients. A stored address
+  // that is not exactly one address is never mailed; the address is not logged.
+  if (!isSingleEmailAddress(mail.to)) throw new Error("Refused: the recipient is not one email address")
   if (process.env.EMAIL_DELIVERY === "off") {
     console.log("[email] EMAIL_DELIVERY=off, not sending:", mail.subject)
     return
