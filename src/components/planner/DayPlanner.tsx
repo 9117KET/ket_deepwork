@@ -18,12 +18,11 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   DEFAULT_HABIT_DEFINITIONS,
   FIXED_SECTIONS,
-  type AppState,
   type HabitDefinition,
   type Task,
   type TaskSectionId,
 } from "../../domain/types";
-import { addDays, todayIso, sameWeekdayLastWeek, computeAccountabilityStats } from "../../domain/dateUtils";
+import { addDays, todayIso, computeAccountabilityStats } from "../../domain/dateUtils";
 import {
   blockAmountOptions,
   computeTaskProgress,
@@ -72,30 +71,14 @@ import { HabitChecklist } from "../habits/HabitChecklist";
 import { MobileHabitsPanel } from "../habits/MobileHabitsPanel";
 import { HabitEditorModal } from "../habits/HabitEditorModal";
 import { ErrorBoundary } from "../ErrorBoundary";
+import { fillSourceLabels, pickFillSources } from "../../domain/fillSource";
+import { TaskTitleSheet } from "./TaskTitleSheet";
 
 function formatDateLabel(isoDay: string): string {
   const [year, month, day] = isoDay.split("-").map(Number);
   return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" }).format(
     new Date(year!, month! - 1, day!),
   );
-}
-
-/** Short label for a date (e.g. "28 Feb") for the copy-from button. */
-function formatDateShort(isoDay: string): string {
-  const [year, month, day] = isoDay.split("-").map(Number);
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(
-    new Date(year!, month! - 1, day!),
-  );
-}
-
-/** Most recent date before `beforeDate` that has at least one task. */
-function getLastDayWithTasks(state: AppState, beforeDate: string): string | null {
-  let last: string | null = null;
-  for (const date of Object.keys(state.days)) {
-    if (date >= beforeDate) continue;
-    if ((state.days[date]?.tasks.length ?? 0) > 0 && (last === null || date > last)) last = date;
-  }
-  return last;
 }
 
 /**
@@ -537,22 +520,33 @@ export function DayPlanner() {
   // and its list, unticked, without times or logged minutes.
   // A source with nothing new for today (every root already here) is never
   // offered: the click would do nothing and still leave an Undo behind.
-  const copySource = useMemo(() => {
-    if (dayState.tasks.some((t) => t.sectionId !== "mustDo")) return null;
+  // Which day: the same weekday first, then yesterday, and when neither has
+  // anything, the last day that does (`pickFillSources`).
+  const copySources = useMemo(() => {
+    if (dayState.tasks.some((t) => t.sectionId !== "mustDo")) return [];
     const hasNew = (date: string) =>
       planCopyFromDay(appState.days[date]?.tasks ?? [], dayState.tasks, LIST_SECTION_ID).length > 0;
-    const yesterday = addDays(selectedDay, -1);
-    if (hasNew(yesterday))
-      return { date: yesterday, label: "Fill from yesterday", undoLabel: "Copied from yesterday" };
-    const lastWeekday = sameWeekdayLastWeek(selectedDay);
-    if (hasNew(lastWeekday))
-      return { date: lastWeekday, label: "Fill from last week", undoLabel: "Copied from last week" };
-    const found = getLastDayWithTasks(appState, selectedDay);
-    const last = found && hasNew(found) ? found : null;
-    return last
-      ? { date: last, label: `Copy from ${formatDateShort(last)}`, undoLabel: `Copied from ${formatDateShort(last)}` }
-      : null;
-  }, [appState, dayState.tasks, selectedDay]);
+    const datesWithTasks = Object.keys(appState.days).filter((date) => (appState.days[date]?.tasks.length ?? 0) > 0);
+    return pickFillSources(selectedDay, datesWithTasks, hasNew).map((source) => ({
+      ...source,
+      ...fillSourceLabels(source, selectedDay),
+    }));
+  }, [appState.days, dayState.tasks, selectedDay]);
+
+  // A task added from a row's menu asks for its title in a sheet, not a browser
+  // prompt (see TaskTitleSheet).
+  const [titleAsk, setTitleAsk] = useState<{
+    kind: "above" | "below" | "subtask";
+    sectionId: TaskSectionId;
+    taskId: string;
+  } | null>(null);
+  const titleAskTask = titleAsk ? (dayState.tasks.find((t) => t.id === titleAsk.taskId) ?? null) : null;
+  const handleTitleAskSubmit = (title: string) => {
+    if (!titleAsk) return;
+    if (titleAsk.kind === "above") handleAddTaskAbove(titleAsk.sectionId, titleAsk.taskId, title);
+    else if (titleAsk.kind === "below") handleAddTaskBelow(titleAsk.sectionId, titleAsk.taskId, title);
+    else handleAddSubtask(titleAsk.taskId, title);
+  };
 
   // ── Scheduling into the calendar ──────────────────────────────────────────
   const [scheduleTaskId, setScheduleTaskId] = useState<string | null>(null);
@@ -644,9 +638,9 @@ export function DayPlanner() {
       onSubtaskDragEnd={handleSubtaskDragEnd}
       onSubtaskDropRefused={() => setBlockNotice(SUBTASK_STAYS_NOTICE)}
       onAddTask={(title, options) => handleAddTask(section.id, title, options)}
-      onAddTaskAbove={(beforeTaskId) => handleAddTaskAbove(section.id, beforeTaskId)}
-      onAddTaskBelow={(afterTaskId) => handleAddTaskBelow(section.id, afterTaskId)}
-      onAddSubtask={handleAddSubtask}
+      onAddTaskAbove={(taskId) => setTitleAsk({ kind: "above", sectionId: section.id, taskId })}
+      onAddTaskBelow={(taskId) => setTitleAsk({ kind: "below", sectionId: section.id, taskId })}
+      onAddSubtask={(taskId) => setTitleAsk({ kind: "subtask", sectionId: section.id, taskId })}
       onToggleTask={handleToggleTask}
       onDeleteTask={handleDeleteTaskGuarded}
       onUpdateTask={handleUpdateTask}
@@ -766,16 +760,19 @@ export function DayPlanner() {
               partnerVisible={challengeActive}
             />
 
-            {copySource && (
-              <button
-                type="button"
-                onClick={() =>
-                  undoable.run(copySource.undoLabel, () => handleCopyFromDay(copySource.date, LIST_SECTION_ID))
-                }
-                className="touch-target-coarse rounded-lg border border-share-outlineVariant/40 bg-share-surfaceContainer px-3 py-1.5 text-xs text-share-onSurface hover:border-share-primary/60 hover:text-share-primary"
-              >
-                {copySource.label}
-              </button>
+            {copySources.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {copySources.map((source) => (
+                  <button
+                    key={source.date}
+                    type="button"
+                    onClick={() => undoable.run(source.undoLabel, () => handleCopyFromDay(source.date, LIST_SECTION_ID))}
+                    className="touch-target-coarse rounded-lg border border-share-outlineVariant/40 bg-share-surfaceContainer px-3 py-1.5 text-xs text-share-onSurface hover:border-share-primary/60 hover:text-share-primary"
+                  >
+                    {source.label}
+                  </button>
+                ))}
+              </div>
             )}
 
             {renderSection(listSection, { overloadThreshold: 7, addPlaceholder: "Add a task" })}
@@ -897,6 +894,19 @@ export function DayPlanner() {
           completedBlocksToday={completedBlocksToday}
           deepMinutesToday={deepWorkMinutesToday}
           onLeave={() => setFocusDismissed(true)}
+        />
+      )}
+
+      {titleAsk && titleAskTask && (
+        <TaskTitleSheet
+          title={titleAsk.kind === "subtask" ? "New subtask" : "New task"}
+          description={
+            titleAsk.kind === "subtask"
+              ? `Under “${titleAskTask.title}”`
+              : `${titleAsk.kind === "above" ? "Above" : "Below"} “${titleAskTask.title}”`
+          }
+          onSubmit={handleTitleAskSubmit}
+          onClose={() => setTitleAsk(null)}
         />
       )}
 

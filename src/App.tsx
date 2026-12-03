@@ -19,9 +19,12 @@ import { ChallengeCreatePage } from "./pages/ChallengeCreatePage";
 import { ChallengeDetailPage } from "./pages/ChallengeDetailPage";
 import { ChallengeJoinPage } from "./pages/ChallengeJoinPage";
 import { AdminChallengesPage } from "./pages/AdminChallengesPage";
+import { useAutoUpdate } from "./update/useAutoUpdate";
 
 function App() {
   const location = useLocation();
+  // A newer build that went live while this page was open is picked up without a hard refresh.
+  useAutoUpdate();
 
   return (
     // Top-level safety net: a render throw anywhere below shows a recoverable

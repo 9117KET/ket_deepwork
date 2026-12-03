@@ -745,13 +745,15 @@ export function MustDoPinnedHeader({
 
           {/* Inline add input */}
           {showAdd && rootTasks.length < MAX && (
-            <div className="flex items-center gap-2 pt-0.5">
+            <div data-draft className="flex items-center gap-2 pt-0.5">
               <span className="w-4 shrink-0 text-center text-xs font-bold text-share-onSurfaceDim">
                 {rootTasks.length + 1}
               </span>
               <input
                 autoFocus
                 type="text"
+                enterKeyHint="done"
+                aria-label="Add a top priority for today"
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={e => {
