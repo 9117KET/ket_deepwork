@@ -574,7 +574,7 @@ export function TaskItem({
             ref={menuBtnRef}
             type="button"
             onClick={handleMenuButtonClick}
-            className={`touch-target-coarse flex shrink-0 items-center justify-center rounded p-0.5 text-share-onSurfaceVariant/50 hover:bg-share-surfaceContainerHigh hover:text-share-onSurfaceVariant ${isReorderable ? 'sm:hidden' : 'sm:opacity-0 sm:group-hover:opacity-100'}`}
+            className={`touch-target-coarse flex shrink-0 items-center justify-center rounded p-0.5 text-share-onSurfaceVariant/50 hover:bg-share-surfaceContainerHigh hover:text-share-onSurfaceVariant ${isReorderable ? 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100' : 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'}`}
             aria-label="Task options"
           >
             <MoreVertical className="h-4 w-4" />

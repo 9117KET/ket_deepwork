@@ -362,11 +362,12 @@ test.describe('Review (/review)', () => {
     await injectGuestState(page)
   })
 
-  test('shows the week, the deep work goal and habits without crashing', async ({ page }) => {
+  test('shows the week and the deep work goal without crashing; a new guest has no habits yet', async ({ page }) => {
     await page.goto('/review')
     await expect(page.getByRole('heading', { name: 'This week' })).toBeVisible({ timeout: 10_000 })
     await expect(page.getByLabel('Weekly deep work goal in hours')).toBeVisible()
-    await expect(page.getByText('Habits · last 7 days')).toBeVisible()
+    // A new account starts with no habits (it used to get the author's own list).
+    await expect(page.getByText('Habits · last 7 days')).toHaveCount(0)
     await expect(page.locator('body')).not.toContainText('Something went wrong')
   })
 

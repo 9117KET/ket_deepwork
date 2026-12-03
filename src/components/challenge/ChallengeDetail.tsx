@@ -427,7 +427,7 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
                       </p>
                     )}
                     {activeCount > 1 && (
-                      <p className="mt-1.5 text-caption text-share-onSurfaceVariant">One lock-in covers all {activeCount} of your challenges.</p>
+                      <p className="mt-1.5 text-caption text-share-onSurfaceVariant">One lock-in covers {activeCount === 2 ? 'both' : `all ${activeCount}`} of your challenges.</p>
                     )}
                   </>
                 ) : (

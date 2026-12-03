@@ -15,7 +15,7 @@ import { ChallengeDetail } from '../components/challenge/ChallengeDetail'
 import { textButtonClass } from '../components/ui/textButtonClass'
 import { buildChallengeSummary } from '../domain/challenge'
 import { addDays } from '../domain/dateUtils'
-import { DEFAULT_HABIT_DEFINITIONS } from '../domain/types'
+import { habitsFor } from '../domain/habitDefaults'
 import { otherToDatesOf, useChallengeDetail, useChallengeHistory, useChallenges } from '../hooks/useChallenges'
 import { useMinuteTick } from '../hooks/useMinuteTick'
 import { usePersistentState } from '../storage/localStorageState'
@@ -42,7 +42,7 @@ function DetailBody() {
     otherToDatesOf(detail.others),
   )
 
-  const habits = appState.habitDefinitions ?? DEFAULT_HABIT_DEFINITIONS
+  const habits = habitsFor(appState)
   const summary = useMemo(
     () => (isHydrating ? null : buildChallengeSummary(appState.days[detail.myDate], habits)),
     [isHydrating, appState.days, detail.myDate, habits],

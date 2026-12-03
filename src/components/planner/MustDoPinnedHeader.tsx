@@ -306,6 +306,43 @@ export function MustDoPinnedHeader({
    * title, one chip, then ⋮ (or, in the all-done list, a visible Remove).
    * The progress bar sits under the title.
    */
+  // A Top 3 item keeps its subtasks in view. They used to vanish the moment
+  // their parent was moved up here: still stored, still counted, nowhere to
+  // tick. Tick only; editing a subtask stays in the list it came from.
+  const renderSubtasks = (parent: Task, phone: boolean) => {
+    const subtasks = tasks.filter((t) => t.parentId === parent.id)
+    if (subtasks.length === 0) return null
+    return (
+      <ul
+        aria-label={`Subtasks of ${parent.title}`}
+        className={phone ? 'pb-1 pl-[48px] pr-2' : 'basis-full space-y-0.5 pb-1 pl-9'}
+      >
+        {subtasks.map((sub) => (
+          <li key={sub.id} data-subtask-id={sub.id} className="flex items-center gap-1">
+            {phone ? (
+              <TouchCheckbox checked={sub.isDone} onChange={() => onToggle(sub.id)} label={sub.title} />
+            ) : (
+              <input
+                type="checkbox"
+                checked={sub.isDone}
+                onChange={() => onToggle(sub.id)}
+                aria-label={sub.title}
+                className="h-3.5 w-3.5 shrink-0 accent-share-primary"
+              />
+            )}
+            <span
+              className={`min-w-0 flex-1 break-words ${phone ? 'text-body' : 'pl-1 text-sm'} ${
+                sub.isDone ? 'text-share-onSurfaceDim line-through' : 'text-share-onSurfaceVariant'
+              }`}
+            >
+              {sub.title}
+            </span>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
   const renderPhoneRow = (task: Task, idx: number, trailing: 'menu' | 'remove') => {
     const progress = computeTaskProgress(task, deepWorkSessions ?? [], blockMinutes)
     // Unset, the chip still shows ("Time", dim) wherever it opens the sheet.
@@ -431,6 +468,7 @@ export function MustDoPinnedHeader({
             />
           </div>
         )}
+        {renderSubtasks(task, true)}
       </div>
     )
   }
@@ -695,6 +733,7 @@ export function MustDoPinnedHeader({
             >
               <X className="h-3.5 w-3.5" />
             </button>
+            {renderSubtasks(task, false)}
           </div>
         ))}
       </div>}

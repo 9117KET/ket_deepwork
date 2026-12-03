@@ -125,6 +125,15 @@ export function MobileHabitsPanel({
       </div>
 
       <div className="mt-5 flex flex-col gap-2">
+        {habits.length === 0 && (
+          <button
+            type="button"
+            onClick={onEditHabits}
+            className="min-h-12 w-full rounded-2xl border border-dashed border-share-outlineVariant/50 px-4 text-left text-body text-share-onSurfaceVariant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg"
+          >
+            Add your first habit
+          </button>
+        )}
         {habits.map((habit) => {
           const isDone = completions[habit.id] === true
           const atRisk = atRiskHabitIds.has(habit.id)
