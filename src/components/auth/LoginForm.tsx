@@ -1,7 +1,7 @@
 /**
  * components/auth/LoginForm.tsx
  *
- * Minimal email/password authentication screen for Life Planner.
+ * Minimal email/password authentication screen for Deepblock.
  * Uses the AuthContext to sign users in or up, with a guest option.
  */
 
@@ -19,7 +19,7 @@ interface LoginFormProps {
 
 export function LoginForm({
   onContinueAsGuest,
-  title = 'Life Planner',
+  title = 'Deepblock',
   subtitle = 'Sign in to sync your planner across devices, or continue as a guest.',
 }: LoginFormProps) {
   const { signIn, signUp } = useAuth()

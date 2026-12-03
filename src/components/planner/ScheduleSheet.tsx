@@ -155,13 +155,6 @@ export function ScheduleSheet({
             spellCheck={false}
             className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-share-outlineStrong bg-share-surfaceContainer px-3 text-sm tabular-nums text-share-onSurface placeholder:text-share-onSurfaceDim focus:border-share-onBg focus:outline-none focus:ring-1 focus:ring-share-onBg"
           />
-          <button
-            type="submit"
-            disabled={busy !== null}
-            className="min-h-[44px] rounded-xl border border-share-outlineStrong px-4 text-sm font-semibold text-share-onSurface hover:border-share-onSurface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg disabled:opacity-50"
-          >
-            Save length
-          </button>
         </form>
         {typedError && <ErrorLine className="mt-2" message={DURATION_INPUT_ERROR} />}
         <div role="group" aria-label="Pick a length" className="mt-2 flex flex-wrap gap-1.5">

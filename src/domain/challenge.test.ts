@@ -216,6 +216,14 @@ describe('challengeProgress', () => {
   })
 })
 
+describe('dayCellState: today is not missed until it is over', () => {
+  it('reads "not yet" for today with nothing recorded, and "missed" only once the day has passed', () => {
+    expect(dayCellState(undefined, '2026-10-22', '2026-10-22')).toBe('future')
+    expect(dayCellState({ date: 'x' }, '2026-10-22', '2026-10-22')).toBe('future')
+    expect(dayCellState(undefined, '2026-10-21', '2026-10-22')).toBe('none')
+  })
+})
+
 describe('dayCellState', () => {
   const tasks = { top3: [], tasksTotal: 1, privateCount: 0 }
   const empty = { top3: [], tasksTotal: 0, privateCount: 0 }

@@ -177,7 +177,9 @@ export type DayCellState = 'full' | 'noTasks' | 'none' | 'future'
 export function dayCellState(row: ChallengeDayLike | undefined, date: string, todayIso: string): DayCellState {
   if (date > todayIso) return 'future'
   if (dayCounts(row)) return 'full'
-  return showedUp(row) ? 'noTasks' : 'none'
+  if (showedUp(row)) return 'noTasks'
+  // Today is still open: nothing is missed until the day is over.
+  return date === todayIso ? 'future' : 'none'
 }
 
 /** A stamp's time of day, in the viewer's locale. */

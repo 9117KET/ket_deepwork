@@ -21,6 +21,8 @@ function createHabitId(): string {
   return `habit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
 }
 
+import { unusedSuggestions } from '../../domain/habitDefaults'
+
 export function HabitEditorModal({ habits, onSave, onClose }: HabitEditorModalProps) {
   const [draft, setDraft] = useState<HabitDefinition[]>(() => habits.map((h) => ({ ...h })))
   const [newLabel, setNewLabel] = useState('')
@@ -64,6 +66,11 @@ export function HabitEditorModal({ habits, onSave, onClose }: HabitEditorModalPr
     if (!label) return
     setDraft((prev) => [...prev, { id: createHabitId(), label }])
     setNewLabel('')
+  }
+
+  const suggestions = unusedSuggestions(draft)
+  const handleAddSuggestion = (label: string) => {
+    setDraft((prev) => [...prev, { id: createHabitId(), label }])
   }
 
   const handleAddKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -177,6 +184,28 @@ export function HabitEditorModal({ habits, onSave, onClose }: HabitEditorModalPr
               Add
             </button>
           </div>
+
+          {suggestions.length > 0 && (
+            <section aria-labelledby="habit-suggestions-heading" className="mt-4">
+              <h3 id="habit-suggestions-heading" className="text-xs font-semibold text-share-onSurfaceVariant">
+                {draft.length === 0 ? 'Start with one or two' : 'Suggestions'}
+              </h3>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {suggestions.map((label) => (
+                  <li key={label}>
+                    <button
+                      type="button"
+                      onClick={() => handleAddSuggestion(label)}
+                      aria-label={`Add habit: ${label}`}
+                      className="min-h-[44px] rounded-full border border-share-outlineVariant/40 px-3 text-sm text-share-onSurface hover:border-share-primary/60 hover:text-share-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg"
+                    >
+                      + {label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
 
         <footer className="flex justify-end gap-2 border-t border-share-outlineVariant/25 px-4 pt-3 pb-safe-nav sm:pb-3">

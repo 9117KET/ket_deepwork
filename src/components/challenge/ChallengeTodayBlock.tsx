@@ -81,7 +81,7 @@ export function ChallengeTodayBlock({ active, now, summary, date }: ChallengeTod
             onClick={() => void lock()}
             disabled={locking || !hasTask}
             aria-describedby={hasTask ? undefined : 'today-lock-needs-task'}
-            className="touch-target inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-share-primary px-4 text-sm font-bold text-share-onPrimary transition-colors hover:bg-share-primaryContainer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg focus-visible:ring-offset-2 focus-visible:ring-offset-share-surfaceContainerLow disabled:opacity-60"
+            className="touch-target inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-share-primary px-4 text-sm font-bold text-share-onPrimary transition-colors hover:bg-share-primaryContainer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg focus-visible:ring-offset-2 focus-visible:ring-offset-share-surfaceContainerLow disabled:cursor-not-allowed disabled:bg-share-surfaceContainerHigh disabled:text-share-onSurfaceVariant"
           >
             {locking ? 'Locking in…' : 'Lock in today’s plan'}
           </button>
