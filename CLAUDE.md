@@ -93,6 +93,12 @@ carry the whole design, and each exists because of a specific failure:
    bug takes. Days are never deleted server-side, so "local has it, remote does
    not" is unambiguous.
 
+5. **A row skipped for the echo window is looked at again.** After a write this
+   device ignores the same day's remote row for 3 seconds (its own echo). Another
+   device can write in that window, and Convex never re-delivers an unchanged
+   row, so the apply effect re-runs once the window closes (`reapplyTick`).
+   Without it a tick from the phone was lost and the laptop's next edit erased it.
+
 Conflicts are last-write-wins on a client-stamped `updatedAt`, guarded on both
 sides (`isStaleWrite` on the server, `isRemoteDayStale` on the client).
 
