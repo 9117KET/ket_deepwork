@@ -261,6 +261,24 @@ export function isRemoteDayStale(
   return (localUpdatedAt ?? 0) > (remoteUpdatedAt ?? 0)
 }
 
+/**
+ * When the last still-open echo window among `dates` closes, or null when none
+ * is open. A remote row skipped inside its window has to be looked at again
+ * then: it may be another device's write, and Convex will not send it twice.
+ */
+export function latestEchoWindowEnd(
+  dates: readonly string[],
+  suppressUntil: ReadonlyMap<string, number>,
+  now: number,
+): number | null {
+  let latest: number | null = null
+  for (const date of dates) {
+    const until = suppressUntil.get(date)
+    if (until !== undefined && until > now && (latest === null || until > latest)) latest = until
+  }
+  return latest
+}
+
 // ─── Sync payload builders (shared by debounced sync and hide/unload flush) ──
 
 /**
@@ -483,6 +501,8 @@ export function usePersistentState(): [AppState, (updater: (prev: AppState) => A
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth()
   const [state, setState] = useState<AppState>(() => readInitialState())
   const [readyToSync, setReadyToSync] = useState(false)
+  // Bumped when an echo-suppression window ends, to look at the remote rows again (see the apply effect).
+  const [reapplyTick, setReapplyTick] = useState(0)
 
   useEffect(() => {
     writeState(state)
@@ -562,6 +582,22 @@ export function usePersistentState(): [AppState, (updater: (prev: AppState) => A
 
     const remoteDayList = remoteDays ?? []
     const settingsDoc = remoteSettings
+
+    // A row skipped inside the echo window is not always our own echo: another
+    // device can write the same day in those 3 seconds (a tick on the phone
+    // right after a task was added on the laptop). Convex does not deliver an
+    // unchanged row twice, so a skipped row was never looked at again: this
+    // device kept its older copy, and its next edit overwrote the other
+    // device's change for good. So when a row is skipped for the echo window,
+    // look again once the window has closed. The recency guard below still
+    // decides whether the row is applied.
+    const echoEndsAt = latestEchoWindowEnd(
+      remoteDayList.map((doc) => doc.date as string),
+      echoSuppressUntil.current,
+      Date.now(),
+    )
+    const reapplyTimer =
+      echoEndsAt != null ? setTimeout(() => setReapplyTick((n) => n + 1), echoEndsAt - Date.now() + 50) : null
 
     setState((prev) => {
       const base = { ...(prev.days ?? {}) }
@@ -648,7 +684,11 @@ export function usePersistentState(): [AppState, (updater: (prev: AppState) => A
 
       return { ...prev, days: base, activeDays }
     })
-  }, [remoteDays, remoteSettings, isAuthenticated, authLoading])
+
+    return () => {
+      if (reapplyTimer) clearTimeout(reapplyTimer)
+    }
+  }, [remoteDays, remoteSettings, isAuthenticated, authLoading, reapplyTick])
 
   /**
    * Send the queued days. One implementation for all three callers - the
