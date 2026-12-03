@@ -101,6 +101,24 @@ Vercel on push to `main`, the backend only when someone runs `npx convex
 deploy`. Shipping one without the other silently breaks all sync; see
 `docs/DEPLOYMENT.md`.
 
+### Picking up a new release (`src/update/`)
+
+No service worker. An open page (a tab left for days, the home-screen app iOS
+keeps in memory) used to run old code until someone refreshed it. Now every
+build is stamped by the `buildVersion` plugin in `vite.config.ts`: the id is
+compiled in as `__BUILD_ID__` and written to `/version.json`. `useAutoUpdate`
+(mounted in `App`) fetches that file, uncached, on return to the foreground,
+on `online` and every 5 minutes, and reloads when the ids differ. The rules
+are pure in `autoUpdate.ts` and unit-tested: never over a typed draft, a
+focused field, an open sheet or toast, or a running focus block (`hasUnsavedDraft`: only fields the user edited
+that sit in a `<form>` or under `data-draft` count, because the timer's label
+is never empty); at once on foreground, otherwise on a route change or after a
+quiet minute; one reload per build id (sessionStorage), so a lagging CDN
+cannot loop it; a failed check is no news; off under the dev server ("dev").
+A new unsubmitted text field outside a `<form>` needs `data-draft` on a
+parent. This does not remove the two-sided deploy rule below: the previous
+client still runs until its next check, so a backend change must tolerate it.
+
 ### Core state shape (`src/domain/types.ts`)
 
 ```
@@ -637,10 +655,20 @@ gate in `e2e/mobile-responsive.spec.ts`:
    Move one out first." (`wouldOverfillTop3`). Subtasks never leave their
    parent by drag: a drop anywhere but among their siblings is refused with a
    toast pointing to "Move to another parent"; `e2e/touch-reorder.spec.ts` and
-   `e2e/drag-handle.spec.ts` pin all of it. "Fill from yesterday" (offered
-   while today's list is empty) copies yesterday's Top 3 into today's empty
-   slots, the rest to Tasks, and its list, all unticked, with their lengths but
-   no scheduled time and no logged minutes (`e2e/fill-from-yesterday.spec.ts`).
+   `e2e/drag-handle.spec.ts` pin all of it. The fill (offered while today's
+   list is empty) copies a source day's Top 3 into today's empty slots, the
+   rest to Tasks, and its list, all unticked, with their lengths but no
+   scheduled time and no logged minutes (`e2e/fill-from-yesterday.spec.ts`).
+   Which day is `pickFillSources` in `src/domain/fillSource.ts`: the same
+   weekday last week first ("Fill from last
+   Monday"), then yesterday, both offered when both have something; when
+   neither does, the most recent earlier day that does ("Fill from Sat 28
+   Nov"). A day with nothing new is never offered (`e2e/fill-source.spec.ts`).
+   Every way of adding a task has a visible button: the list's `AddTaskInput`
+   has an Add button beside the field (return was once the only way in), and
+   "Add task above / below" and "Add subtask" ask for the title in
+   `TaskTitleSheet`. Never `window.prompt`: on a phone it can be suppressed,
+   which reads as Cancel (`e2e/add-task-cancel.spec.ts`).
 2. **`dvh`, never `vh`.** `100vh` on a phone includes the URL bar that is about
    to collapse, so the bottom of a `h-screen` layout is cut off. `#root` sets
    `100vh` then `100dvh` (older browsers keep the first).

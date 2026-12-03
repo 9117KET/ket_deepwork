@@ -392,9 +392,15 @@ function dayView(row: Doc<"challengeDays">) {
 }
 export type ChallengeDayView = ReturnType<typeof dayView>
 
-/** What the Today block needs of my own row: the acts and the nudge stamps, nothing else. */
+/**
+ * What the Today block, the list and Review need of my own row: the acts, the
+ * nudge stamps, and my own summary. The summary is there because a day only
+ * counts when it holds a task (`dayCounts`): without it every row built from
+ * this view read a locked, planned day as "no tasks written".
+ */
 function myDayView(row: Doc<"challengeDays">) {
   return {
+    summary: row.summary,
     planSetAt: row.planSetAt ?? null,
     checkinAt: row.checkinAt ?? null,
     note: row.note ?? null,

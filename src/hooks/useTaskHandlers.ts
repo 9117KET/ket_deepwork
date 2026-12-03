@@ -32,7 +32,6 @@ import {
   reattributeSession,
 } from "../domain/workSafety";
 import { withdrawManualMinutes } from "../domain/taskProgress";
-import { titleFromPrompt } from "../domain/promptTitle";
 import { getOrCreateDay } from "../storage/localStorageState";
 
 /**
@@ -208,10 +207,10 @@ export function useTaskHandlers(
   const handleAddTaskAbove = (
     sectionId: TaskSectionId,
     beforeTaskId: string,
+    rawTitle: string,
   ) => {
-    // Cancel returns null, and cancel adds nothing.
-    const title = titleFromPrompt(window.prompt("Task title:", "New task"));
-    if (title == null) return;
+    const title = rawTitle.trim();
+    if (!title) return;
     updateAppState((prev) => {
       const existingDay = getOrCreateDay(prev, selectedDay);
       const idx = existingDay.tasks.findIndex((t) => t.id === beforeTaskId);
@@ -241,9 +240,10 @@ export function useTaskHandlers(
   const handleAddTaskBelow = (
     sectionId: TaskSectionId,
     afterTaskId: string,
+    rawTitle: string,
   ) => {
-    const title = titleFromPrompt(window.prompt("Task title:", "New task"));
-    if (title == null) return;
+    const title = rawTitle.trim();
+    if (!title) return;
     updateAppState((prev) => {
       const existingDay = getOrCreateDay(prev, selectedDay);
       const idx = existingDay.tasks.findIndex((t) => t.id === afterTaskId);
@@ -271,9 +271,9 @@ export function useTaskHandlers(
     });
   };
 
-  const handleAddSubtask = (parentTaskId: string) => {
-    const title = titleFromPrompt(window.prompt("Subtask title:", "New subtask"));
-    if (title == null) return;
+  const handleAddSubtask = (parentTaskId: string, rawTitle: string) => {
+    const title = rawTitle.trim();
+    if (!title) return;
     updateAppState((prev) => {
       const existingDay = getOrCreateDay(prev, selectedDay);
       const idx = existingDay.tasks.findIndex((t) => t.id === parentTaskId);

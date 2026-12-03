@@ -86,9 +86,22 @@ export function ChallengeTodayBlock({ active, now, summary, date }: ChallengeTod
             {locking ? 'Locking in…' : 'Lock in today’s plan'}
           </button>
           {!hasTask && (
-            <p id="today-lock-needs-task" className="mt-1.5 text-caption text-share-onSurfaceVariant">
-              {NEEDS_TASK_HINT}
-            </p>
+            // The hint is the way out, not only the reason: on an empty day the
+            // add field sits below this block, off a phone's first screen, and
+            // a disabled button that leads nowhere left people stuck here.
+            <button
+              type="button"
+              id="today-lock-needs-task"
+              onClick={() => {
+                const field = document.querySelector<HTMLInputElement>('input[name="new-task"]')
+                if (!field) return
+                field.scrollIntoView({ block: 'center' })
+                field.focus({ preventScroll: true })
+              }}
+              className="touch-target mt-1.5 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-share-outlineStrong px-4 text-sm font-semibold text-share-onSurface transition-colors hover:bg-share-surfaceContainerHigh focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg"
+            >
+              {NEEDS_TASK_HINT.replace(/\.$/, '')}
+            </button>
           )}
           {running.length > 1 && (
             <p className="mt-1.5 text-caption text-share-onSurfaceVariant">One lock-in covers all {running.length} challenges.</p>

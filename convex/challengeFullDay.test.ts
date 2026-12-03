@@ -13,6 +13,7 @@ import schema from './schema'
 import { api, internal } from './_generated/api'
 import { zonedWallTimeToUtc } from './_shared/calendarTime'
 import { emptySummary } from './_shared/challengeValidators'
+import { dayCounts } from './_shared/challengeDayRule'
 
 const sendMail = vi.fn(async () => ({ messageId: 'x' }))
 vi.mock('nodemailer', () => ({
@@ -207,5 +208,20 @@ describe('inactivity reads the stamps, not the task count', () => {
     // Reading the season rewrites nothing.
     await a.as.query(api.challenges.history, { challengeId, toDate: '2026-10-21', partnerToDate: '2026-10-21' })
     expect(await days(t)).toEqual(before)
+  })
+})
+
+describe('my own day on the list and on Review', () => {
+  // todayCards feeds the Challenges list and Review. Without the summary the
+  // client cannot see that my locked day holds a task, and showed
+  // "no tasks written" for a full day (found 3 Dec 2026).
+  test('todayCards returns my summary, so my locked day counts as full', async () => {
+    const t = convexTest(schema, modules)
+    const { a, challengeId } = await pair(t)
+    await a.as.mutation(api.challenges.lockInPlan, { date: DAY, summary: planned() })
+    const [card] = await a.as.query(api.challenges.todayCards, { myDate: DAY, cards: [{ challengeId, partnerDate: DAY }] })
+    expect(card!.mine).not.toBeNull()
+    expect(card!.mine!.summary.top3).toEqual([{ title: 'Write the report', isDone: false }])
+    expect(dayCounts(card!.mine)).toBe(true)
   })
 })

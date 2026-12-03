@@ -1,10 +1,10 @@
 /**
  * e2e/add-task-cancel.spec.ts
  *
- * Cancelling the title prompt of "Add task above", "Add task below" or "Add
- * subtask" adds nothing. It used to add a task called "New task" (or "New
- * subtask"), because a cancelled `window.prompt` returns null and the handlers
- * read null as the prefilled title.
+ * "Add task above", "Add task below" and "Add subtask" ask for the title in
+ * the app's own sheet (TaskTitleSheet), never a browser prompt: a prompt can be
+ * suppressed on a phone, which reads as Cancel and adds nothing, silently.
+ * Cancelling the sheet, or an empty title, adds nothing.
  */
 
 import { test, expect, type Page } from '@playwright/test'
@@ -54,6 +54,9 @@ async function seed(page: Page) {
 }
 
 async function openPlanner(page: Page) {
+  page.on('dialog', (dialog) => {
+    throw new Error(`unexpected browser ${dialog.type()} dialog`)
+  })
   await page.goto('/')
   const guest = page.getByRole('button', { name: 'Continue as guest' })
   if (await guest.isVisible({ timeout: 2_000 }).catch(() => false)) await guest.click()
@@ -73,13 +76,25 @@ async function pick(page: Page, rowTitle: string, item: string) {
   await page.getByRole('menuitem', { name: item, exact: true }).click()
 }
 
-/** Answer the next prompt: null cancels, a string is typed and accepted. */
-function answerPrompt(page: Page, answer: string | null) {
-  page.once('dialog', async (dialog) => {
-    expect(dialog.type()).toBe('prompt')
-    if (answer === null) await dialog.dismiss()
-    else await dialog.accept(answer)
-  })
+/**
+ * Answer the title sheet: null cancels, a string is typed and submitted.
+ * Any browser dialog fails the test: the sheet replaced them.
+ */
+async function answerSheet(page: Page, answer: string | null) {
+  const sheet = page.getByRole('dialog')
+  await expect(sheet).toBeVisible()
+  if (answer === null) {
+    await sheet.getByRole('button', { name: 'Cancel' }).click()
+  } else {
+    await sheet.getByLabel('Title').fill(answer)
+    await sheet.getByLabel('Title').press('Enter')
+    // A blank title leaves the sheet open with Add disabled: close it.
+    if (answer.trim() === '') {
+      await expect(sheet.getByRole('button', { name: 'Add', exact: true })).toBeDisabled()
+      await page.keyboard.press('Escape')
+    }
+  }
+  await expect(sheet).toHaveCount(0)
 }
 
 const ITEMS = ['Add task above', 'Add task below', 'Add subtask'] as const
@@ -90,8 +105,8 @@ test.describe('cancelling an add-task prompt adds nothing', () => {
       await seed(page)
       await openPlanner(page)
 
-      answerPrompt(page, null)
       await pick(page, 'First task', item)
+      await answerSheet(page, null)
       await page.waitForTimeout(500)
 
       const tasks = await readTasks(page)
@@ -104,8 +119,8 @@ test.describe('cancelling an add-task prompt adds nothing', () => {
       await seed(page)
       await openPlanner(page)
 
-      answerPrompt(page, '   ')
       await pick(page, 'First task', item)
+      await answerSheet(page, '   ')
       await page.waitForTimeout(500)
 
       expect((await readTasks(page)).map((t) => t.id)).toEqual(['a', 'b'])
@@ -116,16 +131,16 @@ test.describe('cancelling an add-task prompt adds nothing', () => {
     await seed(page)
     await openPlanner(page)
 
-    answerPrompt(page, 'Above first')
     await pick(page, 'First task', 'Add task above')
+    await answerSheet(page, 'Above first')
     await expect.poll(async () => (await readTasks(page)).length).toBe(3)
 
-    answerPrompt(page, '  Below first  ')
     await pick(page, 'First task', 'Add task below')
+    await answerSheet(page, '  Below first  ')
     await expect.poll(async () => (await readTasks(page)).length).toBe(4)
 
-    answerPrompt(page, 'Sub of second')
     await pick(page, 'Second task', 'Add subtask')
+    await answerSheet(page, 'Sub of second')
     await expect.poll(async () => (await readTasks(page)).length).toBe(5)
 
     const tasks = await readTasks(page)
