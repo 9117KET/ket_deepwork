@@ -27,7 +27,7 @@ import {
   computeDailyDeepWorkMinutes,
   computeDailySelfReportedMinutes,
 } from "../domain/stats";
-import { DEFAULT_HABIT_DEFINITIONS } from "../domain/types";
+import { habitsFor } from "../domain/habitDefaults";
 import { usePersistentState } from "../storage/localStorageState";
 import { useIsAdmin } from "../hooks/useIsAdmin";
 
@@ -104,7 +104,7 @@ export function ReviewPage() {
 
   // Seven days ending on the last day of the shown week (or today, if sooner).
   const habitUntil = isCurrentWeek ? today : weekDates[6]!;
-  const habits = appState.habitDefinitions ?? DEFAULT_HABIT_DEFINITIONS;
+  const habits = habitsFor(appState);
 
   const trailing = (
     <AccountMenu

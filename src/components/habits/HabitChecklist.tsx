@@ -115,6 +115,15 @@ export function HabitChecklist({
             )}
           </div>
 
+          {habits.length === 0 && (
+            <button
+              type="button"
+              onClick={onEditHabits}
+              className="touch-target-coarse mb-2 w-full rounded-lg border border-dashed border-share-outlineVariant/50 px-3 py-2 text-left text-sm text-share-onSurfaceVariant hover:border-share-primary/60 hover:text-share-onBg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg"
+            >
+              Add your first habit
+            </button>
+          )}
           {/* Habit list */}
           <ul className="space-y-1.5">
             {habits.map((habit) => {

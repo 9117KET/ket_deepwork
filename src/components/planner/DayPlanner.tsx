@@ -16,13 +16,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  DEFAULT_HABIT_DEFINITIONS,
   FIXED_SECTIONS,
   type HabitDefinition,
   type Task,
   type TaskSectionId,
 } from "../../domain/types";
 import { addDays, todayIso, computeAccountabilityStats } from "../../domain/dateUtils";
+import { habitsFor } from "../../domain/habitDefaults";
 import {
   blockAmountOptions,
   computeTaskProgress,
@@ -190,7 +190,7 @@ export function DayPlanner() {
   });
 
   // ── Habits ────────────────────────────────────────────────────────────────
-  const habits = appState.habitDefinitions ?? DEFAULT_HABIT_DEFINITIONS;
+  const habits = habitsFor(appState);
   const habitIds = useMemo(() => habits.map((h) => h.id), [habits]);
   const habitStreaks = useMemo(
     () => computePerHabitStreaks(appState.days, habitIds, selectedDay),
