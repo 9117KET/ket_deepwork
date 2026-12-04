@@ -162,7 +162,9 @@ test.describe('phone', () => {
 
   test('reorder two Tasks rows', async ({ page }) => {
     await openToday(page)
-    await row(page, RICH_IDS.listTimed).scrollIntoViewIfNeeded()
+    // To the middle of the screen: scrollIntoViewIfNeeded counts a row under
+    // the fixed tab bar as in view, and a finger there lands on the bar.
+    await row(page, RICH_IDS.listTimed).evaluate((el) => el.scrollIntoView({ block: 'center' }))
     const from = await center(row(page, RICH_IDS.listTimed).locator('button').first())
     // Upper half of the done row: land just before it.
     const to = await center(row(page, RICH_IDS.listDone), 0.2)

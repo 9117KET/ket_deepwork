@@ -13,6 +13,7 @@ export function MaterialIcon({
 }) {
   return (
     <span
+      aria-hidden="true"
       className={`material-symbols-outlined text-[1.25rem] ${className}`.trim()}
       style={
         filled

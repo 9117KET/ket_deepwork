@@ -70,3 +70,23 @@ test('with a mouse, a task\'s block strip sits under its title and still starts 
   const start = column('Buy groceries').getByRole('group').first().getByRole('button').first()
   expect((await start.boundingBox())!.height, 'chip is a 24px mouse target').toBeGreaterThanOrEqual(24)
 })
+
+test('the day gauge is drawn as blocks: one per 30 planned minutes, filled as time is done', async ({ page }) => {
+  // The rich seed plans 4h45 (five unset tasks count as 30m each) with 1h done.
+  await seedRichDay(page)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/')
+  await settle(page)
+
+  const strip = page.getByTestId('day-gauge-strip')
+  await expect(strip.locator('> span')).toHaveCount(10)
+  const fills = await strip.locator('> span > span').evaluateAll((els) =>
+    els.map((el) => Math.round((el.getBoundingClientRect().width / el.parentElement!.getBoundingClientRect().width) * 100)),
+  )
+  // 60 of 285 minutes over ten 28.5-minute segments: two full, a sliver of the third.
+  expect(fills.slice(0, 2)).toEqual([100, 100])
+  expect(fills[2]).toBeGreaterThan(0)
+  expect(fills[2]).toBeLessThan(20)
+  expect(fills.slice(3).every((f) => f === 0)).toBe(true)
+  await expect(page.getByTestId('day-gauge')).toHaveAttribute('role', 'meter')
+})

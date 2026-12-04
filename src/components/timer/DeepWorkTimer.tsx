@@ -224,7 +224,7 @@ export function DeepWorkTimer({ timer, breakMinutes, onSetBlockLength, onReturnT
               <p data-testid="timer-clock" className="font-shareHeadline text-[2.5rem] font-extrabold leading-none tabular-nums tracking-[-0.02em] text-share-onBg">
                 {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
               </p>
-              <p className="text-xs text-share-onSurfaceVariant capitalize">{status}</p>
+              <p aria-live="polite" className="text-xs text-share-onSurfaceVariant capitalize">{status}</p>
             </div>
             <div className="h-1.5 w-full rounded-full bg-share-outlineVariant/25">
               <div
