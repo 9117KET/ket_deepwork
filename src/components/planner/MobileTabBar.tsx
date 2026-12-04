@@ -87,7 +87,8 @@ export function MobileTabBar({ activeTab, onTabChange, reviewActive }: MobileTab
     // A phone's navigation only. From md the sidebar carries the same five
     // destinations, and on a short screen (a phone held sideways) its icon
     // rail does: one navigation at a time, never two.
-    <div
+    <nav
+      aria-label="Sections"
       data-testid="mobile-tab-bar"
       className="fixed bottom-0 left-0 right-0 z-[60] border-t border-share-hairline bg-share-barBg pb-safe-nav md:hidden short:hidden"
       // A fixed bar cannot inherit the shell's px-safe, so it clears a
@@ -142,6 +143,6 @@ export function MobileTabBar({ activeTab, onTabChange, reviewActive }: MobileTab
           <span className="max-w-full truncate px-0.5">Challenges</span>
         </Link>
       </div>
-    </div>
+    </nav>
   )
 }

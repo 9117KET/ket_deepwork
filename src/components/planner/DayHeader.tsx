@@ -40,10 +40,16 @@ function formatMinutes(minutes: number): string {
   return `${h > 0 ? `${h}h ` : ''}${m > 0 ? `${m}m` : ''}`.trim()
 }
 
+/** One segment of the day gauge is a 30-minute block, until there are too many to draw. */
+const GAUGE_BLOCK_MINUTES = 30
+const MAX_GAUGE_SEGMENTS = 16
+
 function DayGauge({ completion }: { completion: DayCompletion }) {
   const { done, planned, percent } = gaugeFigures(completion)
   const unestimated = completion.unestimatedCount
   const defaultLabel = formatLength(DEFAULT_TASK_DURATION_MINUTES)
+  const segments = Math.max(1, Math.min(MAX_GAUGE_SEGMENTS, Math.ceil(planned / GAUGE_BLOCK_MINUTES)))
+  const perSegment = planned / segments
   const valueText =
     `${minutesInWords(done)} of ${minutesInWords(planned)} done, ${percent} percent` +
     (unestimated > 0
@@ -59,10 +65,20 @@ function DayGauge({ completion }: { completion: DayCompletion }) {
       aria-valuemax={100}
       aria-valuetext={valueText}
       data-testid="day-gauge"
-      className="flex items-center gap-1.5"
+      className="order-last flex w-full basis-full flex-col gap-1"
     >
-      <span aria-hidden className="h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-share-surfaceContainerHighest">
-        <span className="block h-full rounded-full bg-share-primary" style={{ width: `${percent}%` }} />
+      {/* The day drawn as its blocks: one segment per 30 planned minutes
+          (at most 16, then each segment stands for an equal share), filling
+          left to right as the planned time is done. */}
+      <span aria-hidden data-testid="day-gauge-strip" className="flex h-2 gap-[3px]">
+        {Array.from({ length: segments }, (_, index) => {
+          const fill = Math.min(1, Math.max(0, (done - index * perSegment) / perSegment))
+          return (
+            <span key={index} className="h-2 min-w-0 flex-1 overflow-hidden rounded-sm bg-share-hairline">
+              <span className="block h-full bg-share-primary" style={{ width: `${fill * 100}%` }} />
+            </span>
+          )
+        })}
       </span>
       <span data-testid="day-gauge-text">
         <span className="font-medium text-share-onBg">{formatLength(done)}</span> of{' '}

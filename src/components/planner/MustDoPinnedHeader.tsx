@@ -720,7 +720,7 @@ export function MustDoPinnedHeader({
                 className={`shrink-0 rounded p-0.5 transition-colors ${
                   task.isPrivate
                     ? 'text-share-onSurfaceVariant hover:text-share-onSurface'
-                    : 'text-transparent group-hover:text-share-onSurfaceVariant/50 hover:!text-share-onSurface'
+                    : 'text-transparent group-hover:text-share-onSurfaceVariant/50 group-focus-within:text-share-onSurfaceVariant/50 hover:!text-share-onSurface focus-visible:!text-share-onSurface'
                 }`}
                 aria-label={task.isPrivate ? 'Show in challenge' : 'Hide from challenge'}
                 title={task.isPrivate ? 'Hidden from your challenge partner — show it' : 'Hide from your challenge partner (counted, never titled)'}
