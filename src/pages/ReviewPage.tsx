@@ -3,11 +3,12 @@
  *
  * One question, one screen: did this week's work happen?
  *
- * Worked hours against the weekly goal, a bar per day, and seven days of
- * each habit. Hand-logged time counts toward the goal exactly like timer time:
+ * Worked hours against the weekly goal, a row of blocks per day, and seven
+ * days of each habit. Hand-logged time counts toward the goal exactly like timer time:
  * much real work is never run on the timer, and a week that left it out
- * reported less work than was done. The bars still show which part was logged
- * by hand (faded, as on the task row), so the two stay distinguishable. Everything month-scale, the journal and the goal cascade were cut in
+ * reported less work than was done. Each day's row still shows which part was
+ * logged by hand (faded, as on the task row), so the two stay distinguishable.
+ * All seven rows share one scale (`blockScale`), so they compare by eye. Everything month-scale, the journal and the goal cascade were cut in
  * the minimal rewrite: the calendar and an AI assistant answer "how has the
  * month gone" better than a grid nobody opened. Their data is untouched in
  * `AppState`, so nothing recorded was lost by removing the screens.
@@ -23,6 +24,9 @@ import { useAuth } from "../contexts/AuthContext";
 import { markGuestSession } from "../storage/guestSession";
 import { addDays, todayIso, weekForDay } from "../domain/dateUtils";
 import { computeHabitWeek, countHabitWeekDone } from "../domain/habitWeek";
+import { blockFills, blockScale, weekGoalLine } from "../domain/blockStrip";
+import { formatMinutes } from "../domain/taskProgress";
+import { BlockStrip } from "../components/ui/BlockStrip";
 import {
   computeDailyDeepWorkMinutes,
   computeDailySelfReportedMinutes,
@@ -32,11 +36,16 @@ import { usePersistentState } from "../storage/localStorageState";
 import { useIsAdmin } from "../hooks/useIsAdmin";
 
 const DEFAULT_GOAL_HOURS = 20;
-const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const HABIT_MARK: Record<string, string> = {
+  done: "bg-share-primary",
+  broke: "bg-share-tertiary",
+  missed: "bg-share-hairline",
+};
 
 function formatHours(minutes: number): string {
   const hours = minutes / 60;
-  return hours >= 10 || Number.isInteger(hours) ? `${Math.round(hours)}h` : `${hours.toFixed(1)}h`;
+  return Number.isInteger(hours) ? `${hours}h` : `${hours.toFixed(1)}h`;
 }
 
 function formatWeekRange(dates: string[]): string {
@@ -92,7 +101,8 @@ export function ReviewPage() {
 
   const goalHours = appState.deepWorkGoalHoursPerWeek ?? DEFAULT_GOAL_HOURS;
   const goalRatio = goalHours > 0 ? Math.min(1, workedMinutes / 60 / goalHours) : 0;
-  const maxDay = Math.max(60, ...workedByDay);
+  const scale = blockScale(Math.max(...workedByDay));
+  const goalLine = weekGoalLine(workedMinutes, goalHours, isCurrentWeek ? 6 - weekDates.indexOf(today) : null);
 
   const setGoalHours = useCallback(
     (hours: number) => {
@@ -169,13 +179,15 @@ export function ReviewPage() {
         </header>
 
         {/* Worked time against the goal */}
-        <section className="mt-5 rounded-2xl bg-share-surfaceContainerLow p-4">
+        <section className="mt-6">
           <div className="flex items-center justify-between">
-            <p className="overline">Deep work</p>
+            <h2 className="text-section text-share-onBg">Deep work</h2>
             <label className="flex items-center gap-1.5 text-xs text-share-onSurfaceVariant">
               Goal
               <input
                 type="number"
+                name="weekly-goal-hours"
+                autoComplete="off"
                 min={1}
                 max={80}
                 inputMode="numeric"
@@ -192,79 +204,80 @@ export function ReviewPage() {
             <span className="font-shareSans text-sm font-semibold text-share-onSurfaceVariant"> / {goalHours}h</span>
           </p>
           <div
-            className="mt-3 h-2 overflow-hidden rounded-full bg-share-hairline"
-            role="progressbar"
+            className="mt-3 h-2.5 overflow-hidden rounded-sm bg-share-hairline"
+            role="meter"
+            aria-label="This week's deep work against the goal"
             aria-valuenow={Math.round(goalRatio * 100)}
             aria-valuemin={0}
             aria-valuemax={100}
+            aria-valuetext={`${formatHours(workedMinutes)} of ${goalHours}h`}
           >
-            <div className="h-full rounded-full bg-share-primary" style={{ width: `${goalRatio * 100}%` }} />
+            <div className="h-full rounded-sm bg-share-primary" style={{ width: `${goalRatio * 100}%` }} />
           </div>
+          {goalLine && <p className="mt-2 text-xs text-share-onSurfaceVariant">{goalLine}</p>}
+        </section>
 
-          {/* A bar per day */}
-          <div className="mt-5 flex items-end gap-2" aria-label="Deep work per day">
+        {/* A row of blocks per day, all on one scale */}
+        <section className="mt-7">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-section text-share-onBg">Each day</h2>
+            <p className="text-xs text-share-onSurfaceDim">One block is {formatMinutes(scale.minutesPerBlock)}</p>
+          </div>
+          <ul className="mt-2" data-testid="review-days">
             {weekDates.map((iso, i) => {
               const earned = earnedByDay[i]!;
               const hand = handByDay[i]!;
               const minutes = earned + hand;
               const isToday = iso === today;
               return (
-                <div key={iso} className="flex flex-1 flex-col items-center gap-1">
-                  <span className="min-h-[1rem] text-caption tabular-nums text-share-onSurfaceVariant">
-                    {minutes > 0 ? formatHours(minutes) : ""}
+                <li key={iso} className="flex h-8 items-center gap-3" aria-current={isToday ? "date" : undefined}>
+                  <span className={`w-8 shrink-0 text-xs ${isToday ? "font-bold text-share-onBg" : "text-share-onSurfaceDim"}`}>
+                    {WEEKDAY_NAMES[i]}
                   </span>
-                  <div className="flex h-20 w-full items-end">
-                    {minutes > 0 ? (
-                      <div
-                        className="flex w-full flex-col overflow-hidden rounded-md"
-                        style={{ height: `${Math.max(4, (minutes / maxDay) * 100)}%` }}
-                        title={`${iso}: ${minutes} min${hand > 0 ? ` (${hand} by hand)` : ""}`}
-                      >
-                        {hand > 0 && <div className="w-full bg-share-primary/35" style={{ flexGrow: hand }} />}
-                        {earned > 0 && <div className="w-full bg-share-primary/80" style={{ flexGrow: earned }} />}
-                      </div>
-                    ) : (
-                      <div className="h-[4%] w-full rounded-md bg-share-hairline" title={`${iso}: 0 min`} />
-                    )}
-                  </div>
-                  <span className={`text-caption ${isToday ? "font-bold text-share-primary" : "text-share-onSurfaceDim"}`}>
-                    {WEEKDAY_LETTERS[i]}
+                  <span className="flex min-w-0 flex-1">
+                    <BlockStrip
+                      fills={blockFills(earned, hand, scale.blocks, scale.minutesPerBlock)}
+                      className="h-2.5 flex-1 gap-[3px]"
+                    />
                   </span>
-                </div>
+                  <span className="w-10 shrink-0 text-right text-xs tabular-nums text-share-onSurfaceVariant">
+                    {minutes > 0 ? formatHours(minutes) : <span aria-hidden="true">–</span>}
+                    <span className="sr-only">
+                      {minutes > 0 ? (hand > 0 ? `, ${formatMinutes(hand)} of it logged by hand` : "") : "nothing"}
+                    </span>
+                  </span>
+                </li>
               );
             })}
-          </div>
-
-          {handMinutes > 0 && (
-            <p className="mt-3 text-xs text-share-onSurfaceVariant">
-              Includes {formatHours(handMinutes)} logged by hand (the lighter part of each bar).
-            </p>
-          )}
+          </ul>
+          <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-share-onSurfaceDim">
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="h-2 w-3.5 rounded-sm bg-share-primary" />
+              On the timer
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="h-2 w-3.5 rounded-sm bg-share-primary/45" />
+              Logged by hand{handMinutes > 0 ? `: ${formatHours(handMinutes)}` : ""}
+            </span>
+          </p>
         </section>
 
         {/* Habits, seven days each */}
         {habits.length > 0 && (
-          <section className="mt-4 rounded-2xl bg-share-surfaceContainerLow p-4">
-            <p className="overline">Habits · last 7 days</p>
-            <ul className="mt-3 space-y-3">
+          <section className="mt-7">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="text-section text-share-onBg">Habits</h2>
+              <p className="text-xs text-share-onSurfaceDim">Last 7 days</p>
+            </div>
+            <ul className="mt-2">
               {habits.map((habit) => {
                 const week = computeHabitWeek(appState.days, habit.id, habitUntil);
                 return (
-                  <li key={habit.id} className="flex items-center justify-between gap-3">
+                  <li key={habit.id} className="flex min-h-[28px] items-center justify-between gap-3">
                     <span className="min-w-0 flex-1 truncate text-sm text-share-onSurface">{habit.label}</span>
-                    <span className="flex shrink-0 items-center gap-1.5" aria-label={`${countHabitWeekDone(week)} of 7 days`}>
+                    <span className="flex shrink-0 items-center gap-1" role="img" aria-label={`${countHabitWeekDone(week)} of 7 days`}>
                       {week.map((d) => (
-                        <span
-                          key={d.iso}
-                          title={d.iso}
-                          className={`h-3 w-3 rounded-full ${
-                            d.state === "done"
-                              ? "bg-share-primary"
-                              : d.state === "broke"
-                                ? "bg-share-tertiary"
-                                : "bg-share-hairline"
-                          }`}
-                        />
+                        <span key={d.iso} title={d.iso} className={`h-2 w-3.5 rounded-sm sm:w-[18px] ${HABIT_MARK[d.state]}`} />
                       ))}
                     </span>
                   </li>
