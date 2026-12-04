@@ -14,14 +14,6 @@ export default {
         touch: { raw: '(pointer: coarse)' },
       },
       colors: {
-        background: '#050509',
-        surface: '#111827',
-        surfaceAlt: '#020617',
-        accent: '#38bdf8',
-        accentSoft: '#0ea5e9',
-        textPrimary: '#e5e7eb',
-        textMuted: '#9ca3af',
-        borderSubtle: '#1f2937',
         /** Google Stitch / Material-style palette — scoped to shared planner shell */
         share: {
           bg: '#111316',
@@ -36,7 +28,6 @@ export default {
           surfaceContainerHighest: '#333538',
           surfaceContainerLow: '#1a1c1f',
           outlineVariant: '#3d494d',
-          secondary: '#a1cddd',
           tertiary: '#ffb77d',
           /** Artboard hairlines, tracks and chip fills (docs/design/mobile). */
           hairline: '#23262a',

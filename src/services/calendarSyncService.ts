@@ -26,10 +26,6 @@ export interface CalendarConnectionStatus {
 
 const OAUTH_STATE_KEY = "deepblock_gcal_oauth_state"
 
-export async function getConnectionStatus(): Promise<CalendarConnectionStatus> {
-  return await convex.query(api.calendar.connectionStatus, {})
-}
-
 /**
  * Kicks off the Google OAuth flow: fetches the consent URL, stashes the CSRF
  * `state` in sessionStorage so the callback can verify it, then returns the URL

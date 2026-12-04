@@ -221,23 +221,6 @@ export interface RoutineMinutes {
   nightRoutine: number;
 }
 
-/**
- * Routine lengths before anyone says otherwise.
- *
- * These used to be derived as 10% of the awake window, capped at 90 minutes.
- * That made a longer day silently mean a longer shower — and going to bed early
- * mean a shorter one — while reserving three hours a day nobody had agreed to.
- * Flat numbers are guesses too, but they are guesses that stay put and that the
- * user can see and change.
- */
-export const DEFAULT_ROUTINE_MINUTES: RoutineMinutes = {
-  morningRoutine: 45,
-  nightRoutine: 30,
-};
-
-/** Longest routine the setup modal offers; also the sanity clamp on stored values. */
-export const MAX_ROUTINE_MINUTES = 180;
-
 export interface AppState {
   days: Record<string, DayState | undefined>;
   /**
@@ -359,23 +342,6 @@ export const FIXED_SECTIONS: TaskSection[] = [
     description: "Curiosity-driven exploration — earned by crushing your core tasks.",
   },
 ];
-
-/**
- * Fallback duration (minutes) assumed for a task that has no explicit
- * `durationMinutes`, keyed by section. Used for day-capacity math only —
- * these are never written onto the task, so estimates stay honest and the
- * user can still set a real duration later. `sideQuest` is excluded from
- * block-capacity sizing (it's optional/bonus work).
- */
-export const DEFAULT_TASK_MINUTES_BY_SECTION: Record<TaskSectionId, number> = {
-  mustDo: 30,
-  morningRoutine: 10,
-  highPriority: 45,
-  mediumPriority: 20,
-  lowPriority: 20,
-  nightRoutine: 10,
-  sideQuest: 15,
-};
 
 /** Default habit list for the tracking dashboard when user has none. */
 export const DEFAULT_HABIT_DEFINITIONS: HabitDefinition[] = [

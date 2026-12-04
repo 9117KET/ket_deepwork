@@ -184,11 +184,3 @@ export function weekForDay(isoDay: string): WeekRange {
   }
 }
 
-/**
- * Same weekday in the previous week (e.g. last Thursday from this Thursday).
- * Used to replicate a weekly template.
- */
-export function sameWeekdayLastWeek(isoDay: string): string {
-  return addDays(isoDay, -7)
-}
-

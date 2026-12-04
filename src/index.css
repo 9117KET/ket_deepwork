@@ -57,16 +57,6 @@
     }
   }
 
-  /* Landing atmospheric glow (Stitch) */
-  .sky-glow {
-    pointer-events: none;
-    background: radial-gradient(
-      circle,
-      rgba(0, 218, 243, 0.14) 0%,
-      rgba(0, 218, 243, 0) 70%
-    );
-    filter: blur(80px);
-  }
 }
 
 @layer utilities {
@@ -93,12 +83,6 @@
   .px-safe {
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
-  }
-
-  /* Full-bleed fixed elements that must not slide under a landscape notch. */
-  .inset-x-safe {
-    left: env(safe-area-inset-left);
-    right: env(safe-area-inset-right);
   }
 
   /* Minimum comfortable touch target (WCAG 2.5.8 / Apple HIG = 44px).
