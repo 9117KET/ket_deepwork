@@ -65,12 +65,6 @@ export const MAX_FOCUS_BLOCK_MINUTES = 120
 /** Most tasks fit inside a working day; past this the row stops being readable. */
 export const MAX_PLANNED_BLOCKS = 8
 
-/**
- * Durations below a block are still worth setting - a 10-minute errand has a
- * cost - they just do not earn a progress row. Offered above the block plans.
- */
-export const QUICK_DURATION_OPTIONS = [5, 10, 15, 20]
-
 /** Clamp whatever is in storage (or a custom input) to something usable. */
 export function normalizeFocusBlockMinutes(value: number | null | undefined): number {
   if (value == null || !Number.isFinite(value)) return DEFAULT_FOCUS_BLOCK_MINUTES
