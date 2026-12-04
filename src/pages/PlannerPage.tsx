@@ -72,7 +72,6 @@ export function PlannerPage() {
   return (
     <AppChrome
       showCalendarLink={isAuthenticated}
-      showChallengeLink={isAuthenticated}
       trailing={
         <AccountMenu
           dropUp

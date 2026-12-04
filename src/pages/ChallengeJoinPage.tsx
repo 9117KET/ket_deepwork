@@ -221,7 +221,7 @@ export function ChallengeJoinPage() {
   }
 
   return (
-    <AppChrome showCalendarLink={Boolean(user)} showChallengeLink={Boolean(user)}>
+    <AppChrome showCalendarLink={Boolean(user)}>
       <div className="flex min-h-[calc(100dvh-8rem)] items-center justify-center px-4 pb-24 pt-8 md:pb-8">{body}</div>
       <MobileTabBar activeTab={null} onTabChange={(tab) => navigate(`/?tab=${tab}`)} />
     </AppChrome>

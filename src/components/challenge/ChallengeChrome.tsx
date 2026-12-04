@@ -86,7 +86,7 @@ export function ChallengeChrome({
   }
 
   return (
-    <AppChrome showCalendarLink showChallengeLink trailing={trailing}>
+    <AppChrome showCalendarLink trailing={trailing}>
       <div className={`mx-auto px-4 py-5 pb-28 md:py-8 md:pb-10 ${wide ? 'max-w-xl lg:max-w-6xl lg:px-10' : 'max-w-xl'}`}>{children}</div>
       {tabBar}
     </AppChrome>
