@@ -61,3 +61,16 @@ export function computeHabitWeek(
 export function countHabitWeekDone(week: HabitWeekDay[]): number {
   return week.filter((d) => d.state === 'done').length
 }
+
+/**
+ * The one line beside a habit's seven marks, most urgent first: the
+ * never-miss-twice warning, then the run you are in, then the habit's anchor.
+ * Null when there is nothing to say (no run yet and no anchor).
+ */
+export function habitNote(atRisk: boolean, streak: number, stackAnchor?: string): string | null {
+  if (atRisk) return 'Missed yesterday. Do not miss twice.'
+  if (streak >= 2) return `${streak} days in a row`
+  if (streak === 1) return '1 day so far'
+  const anchor = stackAnchor?.trim()
+  return anchor ? `After: ${anchor}` : null
+}

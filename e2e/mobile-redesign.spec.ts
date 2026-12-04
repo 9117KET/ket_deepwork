@@ -224,7 +224,11 @@ test.describe('mobile destinations', () => {
     await expect(panel).toContainText('Last 7 days')
 
     // Gym was kept two days ago and missed yesterday, so it is at risk today.
-    await expect(panel).toContainText('missed yesterday')
+    await expect(panel).toContainText('Missed yesterday. Do not miss twice.')
+    // Seven block marks under every habit.
+    const weeks = panel.getByTestId('habit-week')
+    expect(await weeks.count()).toBeGreaterThan(0)
+    expect(await weeks.first().locator('span').count()).toBe(7)
   })
 
   test('Habits toggles persist', async ({ page }) => {
