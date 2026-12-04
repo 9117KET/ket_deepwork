@@ -27,7 +27,8 @@ Flags raised: none. No table, endpoint, route, auth, secret, dependency or CI ch
 | One navigation | #49, merged 4 Dec | lint, typecheck, unit 486; e2e 230 passed locally (one port-bound calendar test aside), CI green; seven sizes checked in a browser |
 | Rail under a notch | #50, merged 4 Dec | `e2e/mobile-responsive.spec.ts` "the icon rail keeps its links when a landscape notch insets it"; before the fix a 47px inset left the links 0px wide |
 | Today: column, strip, type floor, timer face | #51, merged 4 Dec | `e2e/redesign-today.spec.ts` (5 tests); full e2e run locally: every failure was a selector tied to the old markup (row parent, `p.font-mono`), updated here; the affected specs then passed 30 of 30. 24 uses of 9 to 11px text lifted to the 12px caption |
-| Day gauge as 30-minute blocks; accessibility fixes | this change | `e2e/redesign-today.spec.ts` gauge test; 79 navigation, panel, crawl and timer tests pass locally |
+| Day gauge as 30-minute blocks; accessibility fixes | #52, merged | `e2e/redesign-today.spec.ts` gauge test; 79 navigation, panel, crawl and timer tests pass locally |
+| Review: each day a row of 30-minute blocks on one scale, habits as block marks | this change | `src/domain/blockStrip.test.ts` (9); `e2e/redesign-review.spec.ts` (7: fills, one scale, 280px to 1280px, past week) |
 
 `web-design-guidelines` ran on the changed files (4 Dec): 11 findings, none blocking. Fixed here: the phone bar is a `nav`, `MaterialIcon` is `aria-hidden`, the Top 3 hide-from-partner button shows on keyboard focus, the timer status is a `role="status"`. Open: no skip link; timer fields have no `name`; the Top 3 title is a clickable `span` with no keyboard path of its own; the timer bar animates width.
 

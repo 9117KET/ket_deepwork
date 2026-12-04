@@ -781,7 +781,7 @@ Features built around the *Deep Work* philosophy:
 
 3. **Task depth classification** — `Task.isShallow?: boolean`. Right-click / ⋮ menu shows "Mark as shallow / Mark as deep work". Shallow tasks show an amber badge. When completed shallow tasks total ≥ 120 min, a warning banner appears above the sections.
 
-4. **Weekly scoreboard** — `/review` (`ReviewPage`) shows this week's worked hours against `deepWorkGoalHoursPerWeek` (editable there) and a bar per day. Hand-logged time counts toward the goal like timer time; each bar shows it as a faded segment so the two stay distinguishable.
+4. **Weekly scoreboard** — `/review` (`ReviewPage`) shows this week's worked hours against `deepWorkGoalHoursPerWeek` (editable there) and a row of blocks per day (`BlockStrip`, fills from `domain/blockStrip.ts`; all seven rows share one scale, 30 minutes a block until a day passes 8h). Hand-logged time counts toward the goal like timer time; each row shows it as faded blocks so the two stay distinguishable.
 
 5. **Depth philosophy** — removed from the UI with the time blocks; `AppState.depthPhilosophy` is kept so existing settings are not dropped.
 
@@ -859,7 +859,7 @@ Features built around the *Deep Work* philosophy:
    blocks of headroom past the estimate. The row is never filled
    automatically. On `/review` the hand-logged
    minutes (`computeDailySelfReportedMinutes`) *are* counted toward the weekly
-   goal, shown as the faded part of each day's bar: plenty of real work never
+   goal, shown as the faded blocks of each day's row: plenty of real work never
    runs on the timer. Elsewhere (the Today badge, the challenge summary, the
    work log) earned time is still kept separate.
 
@@ -901,7 +901,7 @@ Both `depthPhilosophy` and `deepWorkGoalHoursPerWeek` are global settings synced
 - **Never-miss-twice logic** — `getAtRiskHabitIds(days, habitIds, today)` in `stats.ts`: a habit is at-risk when `days[yesterday].habitCompletions[id] !== true` AND `days[dayBeforeYesterday].habitCompletions[id] === true`. Displayed as amber border + ⚠ icon; tooltip: "You missed yesterday — don't miss twice".
 - **Per-habit streaks** — `computePerHabitStreaks(days, habitIds, untilDate)` in `stats.ts`: walks backwards up to 365 days counting consecutive completed days.
 - **Habit completions** — `DayState.habitCompletions: Record<string, boolean>`. Toggled via `handleToggleHabit` in `DayPlanner`, persisted via the normal planner day upsert path.
-- **Week of habits** — `/review` shows the last seven days of each habit as dots (`computeHabitWeek` in `habitWeek.ts`); the monthly grid was removed. On a phone the Habits tab (`MobileHabitsPanel`) shows the same seven dots under each habit, and each row is one button that toggles it.
+- **Week of habits** — `/review` shows the last seven days of each habit as block marks (`computeHabitWeek` in `habitWeek.ts`); the monthly grid was removed. On a phone the Habits tab (`MobileHabitsPanel`) shows the same seven dots under each habit, and each row is one button that toggles it.
 - **Habit editor modal** (`src/components/habits/HabitEditorModal.tsx`) — opened via `setEditHabitsOpen(true)` in DayPlanner. Works on a local `draft` copy of `HabitDefinition[]`; saves on "Save" click only.
 
 <!-- convex-ai-start -->
