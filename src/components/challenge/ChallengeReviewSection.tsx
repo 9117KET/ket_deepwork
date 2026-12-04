@@ -29,8 +29,8 @@ export function ChallengeReviewSection({ weekDates, today }: ChallengeReviewSect
   const { rows } = useTodayCards(active, now)
   if (rows.length === 0) return null
   return (
-    <section aria-labelledby="review-challenges" className="mt-4 rounded-2xl bg-share-surfaceContainerLow px-4 pb-2 pt-4">
-      <h2 id="review-challenges" className="overline">
+    <section aria-labelledby="review-challenges" className="mt-7">
+      <h2 id="review-challenges" className="text-section text-share-onBg">
         {rows.length === 1 ? 'Challenge this week' : 'Challenges this week'}
       </h2>
       <div className="divide-y divide-share-hairline">

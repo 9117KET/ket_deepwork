@@ -374,6 +374,8 @@ function IdleFocus({
 
         <input
           type="text"
+          name="session-label"
+          autoComplete="off"
           value={label}
           onChange={(event) => setLabel(event.target.value)}
           aria-label="Session label"
@@ -403,6 +405,8 @@ function IdleFocus({
                 inputMode="numeric"
                 pattern="[0-9]*"
                 maxLength={3}
+                name="custom-minutes"
+                autoComplete="off"
                 autoFocus={customOpen && customInput === ''}
                 value={customInput}
                 onChange={(event) => setCustom(event.target.value)}

@@ -159,7 +159,7 @@ export function ReviewPage() {
             className="touch-target flex items-center justify-center rounded-xl text-share-onSurfaceVariant hover:bg-share-surfaceContainerHigh"
             aria-label="Previous week"
           >
-            <span className="material-symbols-outlined">chevron_left</span>
+            <span className="material-symbols-outlined" aria-hidden="true">chevron_left</span>
           </button>
           <div className="text-center">
             <h1 className="page-title">
@@ -174,7 +174,7 @@ export function ReviewPage() {
             className="touch-target flex items-center justify-center rounded-xl text-share-onSurfaceVariant hover:bg-share-surfaceContainerHigh disabled:opacity-30"
             aria-label="Next week"
           >
-            <span className="material-symbols-outlined">chevron_right</span>
+            <span className="material-symbols-outlined" aria-hidden="true">chevron_right</span>
           </button>
         </header>
 

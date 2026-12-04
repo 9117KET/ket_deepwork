@@ -101,13 +101,15 @@ export function MobileHabitsPanel({
         {editingIdentity ? (
           <input
             autoFocus
+            name="identity-statement"
+            autoComplete="off"
             value={identityDraft}
             onChange={(e) => setIdentityDraft(e.target.value)}
             onBlur={commitIdentity}
             onKeyDown={onIdentityKey}
-            placeholder="someone who does the hard thing first"
+            placeholder="someone who does the hard thing first…"
             aria-label="Identity statement"
-            className="mt-0.5 min-h-[44px] w-full rounded bg-transparent font-shareHeadline text-base font-bold text-share-onBg outline-none placeholder:font-normal placeholder:text-share-onSurfaceDim"
+            className="mt-0.5 min-h-[44px] w-full rounded bg-transparent font-shareHeadline text-base font-bold text-share-onBg outline-none focus-visible:ring-2 focus-visible:ring-share-primary placeholder:font-normal placeholder:text-share-onSurfaceDim"
           />
         ) : (
           <button
