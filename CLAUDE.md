@@ -556,7 +556,7 @@ the ended and warning sentences, the Today pill) are pure in
   the full set of one kind through `markDay`; goal ids come from
   `memberView.goalItems` (`goalItemsOf`), never from the plain `goals`
   texts. Each `MemberRow` adds "Kept 2 of 3 goals" (`keptLine`) and "64% of
-  planned time" with a thin `role="meter"` (`dayCompletionPercent` over the
+  planned time" beside a `role="meter"` drawn as eight blocks in the done colour (`dayCompletionPercent` over the
   summary's `plannedMinutes`/`doneMinutes`, private tasks included as
   minutes, never titles), and head to head adds "Planned time done", the
   season's minutes done over minutes planned (`seasonCompletion`), not an
