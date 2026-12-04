@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { blockFills, blockScale, percentFills, weekGoalLine } from './blockStrip'
+import { blockFills, blockScale, liveProgressFills, percentFills, weekGoalLine } from './blockStrip'
+import { computeTaskProgress } from './taskProgress'
+import type { DeepWorkSession, Task } from './types'
 
 describe('blockFills', () => {
   it('fills solid first, then faded, across block edges', () => {
@@ -68,5 +70,54 @@ describe('weekGoalLine', () => {
     expect(weekGoalLine(1200, 20, 3)).toBe('Goal met this week.')
     expect(weekGoalLine(600, 20, null)).toBeNull()
     expect(weekGoalLine(600, 0, 3)).toBeNull()
+  })
+})
+
+describe('liveProgressFills', () => {
+  const task = (durationMinutes: number): Task => ({ id: 't', title: 'Report', isDone: false, sectionId: 'highPriority', date: '2026-12-04', durationMinutes })
+  const earned = (minutes: number): DeepWorkSession =>
+    ({ id: `e${minutes}`, label: 'x', durationMinutes: minutes, startedAt: '2026-12-04T09:00:00.000Z', finishedAt: '2026-12-04T10:00:00.000Z', taskId: 't' })
+  const byHand = (minutes: number): DeepWorkSession =>
+    ({ id: `m${minutes}`, label: 'x', durationMinutes: minutes, startedAt: '2026-12-04T09:00:00.000Z', source: 'manual', loggedAt: '2026-12-04T11:00:00.000Z', taskId: 't' })
+  const shape = (fills: ReturnType<typeof liveProgressFills>) => fills.map((f) => [f.solid, f.faded, f.over === true])
+
+  it('with nothing live it is the row on Today', () => {
+    const row = computeTaskProgress(task(120), [earned(30), byHand(30)], 30)!
+    expect(shape(liveProgressFills(row, 0))).toEqual([
+      [1, 0, false],
+      [0, 1, false],
+      [0, 0, false],
+      [0, 0, false],
+    ])
+  })
+
+  it('the block in flight extends the earned run, and hand-logged time moves after it', () => {
+    const row = computeTaskProgress(task(120), [earned(30), byHand(30)], 30)!
+    expect(shape(liveProgressFills(row, 15))).toEqual([
+      [1, 0, false],
+      [0.5, 0.5, false],
+      [0, 0.5, false],
+      [0, 0, false],
+    ])
+  })
+
+  it('matches the row computed after the block is banked', () => {
+    const before = computeTaskProgress(task(90), [earned(45)], 45)!
+    const after = computeTaskProgress(task(90), [earned(45), earned(20)], 45)!
+    expect(shape(liveProgressFills(before, 20))).toEqual(shape(liveProgressFills(after, 0)))
+  })
+
+  it('work past the plan becomes extra blocks marked over', () => {
+    const row = computeTaskProgress(task(30), [earned(30)], 30)!
+    expect(shape(liveProgressFills(row, 45))).toEqual([
+      [1, 0, false],
+      [1, 0, true],
+      [0.5, 0, true],
+    ])
+  })
+
+  it('a short trailing block is narrower', () => {
+    const row = computeTaskProgress(task(60), [], 45)!
+    expect(liveProgressFills(row, 0).map((f) => f.grow)).toEqual([1, 15 / 45])
   })
 })

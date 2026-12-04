@@ -16,6 +16,10 @@ export const BLOCK_MINUTES = 30
 export interface BlockFill {
   solid: number
   faded: number
+  /** Relative width; left out, every block is the same width. */
+  grow?: number
+  /** Past the plan: drawn in the warning colour, as on the task row. */
+  over?: boolean
 }
 
 export interface BlockScale {
@@ -72,4 +76,42 @@ export function weekGoalLine(workedMinutes: number, goalHours: number, daysAfter
   const left = Number.isInteger(hours) ? `${hours}h` : `${hours.toFixed(1)}h`
   if (daysAfterToday <= 0) return `${left} to go. Today is the last day.`
   return `${left} to go. ${daysAfterToday} ${daysAfterToday === 1 ? 'day' : 'days'} left after today.`
+}
+
+/** The parts of a task's progress row this file needs (`TaskProgress` fits). */
+export interface ProgressRow {
+  blockMinutes: number
+  slots: { capacityMinutes: number; timerMinutes: number; manualMinutes: number; isOverflow: boolean }[]
+}
+
+/**
+ * A task's row as it will look once the running block is banked: the row on
+ * Today plus `liveMinutes` of the block in flight.
+ *
+ * Earned minutes (banked and live) fill from the left, hand-logged minutes
+ * after them, exactly as `computeTaskProgress` pours them. Whatever passes the
+ * plan becomes extra blocks marked `over`. A short trailing block is drawn
+ * narrow (`grow`), as on the task row.
+ */
+export function liveProgressFills(row: ProgressRow, liveMinutes: number): BlockFill[] {
+  const block = row.blockMinutes > 0 ? row.blockMinutes : BLOCK_MINUTES
+  let earned = Math.max(0, liveMinutes)
+  let manual = 0
+  for (const slot of row.slots) {
+    earned += slot.timerMinutes
+    manual += slot.manualMinutes
+  }
+  const capacities = row.slots.filter((slot) => !slot.isOverflow).map((slot) => slot.capacityMinutes)
+  const planned = capacities.reduce((a, b) => a + b, 0)
+  for (let over = earned + manual - planned; over > 0; over -= block) capacities.push(block)
+
+  let start = 0
+  return capacities.map((capacity, index) => {
+    const solid = clamp01((earned - start) / capacity)
+    const filled = clamp01((earned + manual - start) / capacity)
+    start += capacity
+    const fill: BlockFill = { solid, faded: Math.max(0, filled - solid), grow: capacity / block }
+    if (index >= row.slots.filter((slot) => !slot.isOverflow).length) fill.over = true
+    return fill
+  })
 }

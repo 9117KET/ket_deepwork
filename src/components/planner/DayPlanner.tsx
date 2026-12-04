@@ -812,6 +812,7 @@ export function DayPlanner() {
           breakMinutes={breakMinutes}
           onSetBlockLength={handleSetBlockLength}
           completedBlocksToday={completedBlocksToday}
+          taskProgress={focusTaskProgress}
           onExit={() => setMobileTab("today")}
         />
       )}

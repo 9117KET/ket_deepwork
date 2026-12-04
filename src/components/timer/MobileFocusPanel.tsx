@@ -16,7 +16,10 @@
  *   and the digits where the ring will be. Every rule still lives in
  *   `useDeepWorkTimer`; this file only draws it.
  * - **Running or paused** — the ring is the screen: what you are on, how long
- *   is left, and three controls. Nothing to read, nothing to decide. "Exit
+ *   is left, and three controls. Under them, when the block is for a task with
+ *   a planned length, that task's row of blocks as it will stand once this
+ *   block is banked (`liveProgressFills`), so the block visibly fills the
+ *   task. Nothing to read, nothing to decide. "Exit
  *   focus" in the top-left corner goes back to Today and leaves the block
  *   running; it is a tab change, nothing more.
  *
@@ -30,7 +33,9 @@
  */
 
 import { useState, type FormEvent } from 'react'
-import { formatMinutes } from '../../domain/taskProgress'
+import { formatMinutes, type TaskProgress } from '../../domain/taskProgress'
+import { liveProgressFills } from '../../domain/blockStrip'
+import { BlockStrip } from '../ui/BlockStrip'
 import { FOCUS_BLOCK_PRESETS } from '../../domain/focusBlocks'
 import { AwayBlockClaim } from '../planner/AwayBlockClaim'
 import { BlockLengthLine, SoundToggle } from './BlockLengthLine'
@@ -43,6 +48,11 @@ interface MobileFocusPanelProps {
   /** Blocks already banked today, so this one can be numbered. */
   completedBlocksToday: number
   /**
+   * The row of the task this block is for, as Today shows it, or null when
+   * the block has no task or the task has no planned length to fill.
+   */
+  taskProgress?: TaskProgress | null
+  /**
    * Go back to Today with the block still running. Only a change of tab: it
    * never pauses, stops, banks or discards anything.
    */
@@ -52,18 +62,15 @@ interface MobileFocusPanelProps {
 const RADIUS = 120
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 
-/** Fills the space between the app header and the tab bar. */
-const COLUMN = 'flex min-h-[calc(100dvh-7.5rem)] flex-col lg:hidden'
-
 /**
- * The idle column is shorter: below it sit `PlannerPage`'s `pb-20` and
+ * Fills the space between the app header and the tab bar. Below it sit `PlannerPage`'s `pb-20` and
  * `DayPlanner`'s `h-[calc(4.5rem+env(safe-area-inset-bottom))]` spacer, both
- * clearing the tab bar, so a 7.5rem column made the tab scroll about 100px of
- * nothing. 14rem is the header, its top padding and both clearances, measured
+ * clearing the tab bar, so a 7.5rem column made the tab scroll about 100px
+ * and left the bottom of the running screen under the bar. 14rem is the header, its top padding and both clearances, measured
  * at 390x844. On a notched phone the spacer grows by the inset, so subtract it
  * here too.
  */
-const IDLE_COLUMN =
+const COLUMN =
   'flex min-h-[calc(100dvh-14rem-env(safe-area-inset-bottom))] flex-col lg:hidden'
 
 export function MobileFocusPanel({
@@ -71,6 +78,7 @@ export function MobileFocusPanel({
   breakMinutes,
   onSetBlockLength,
   completedBlocksToday,
+  taskProgress,
   onExit,
 }: MobileFocusPanelProps) {
   const [confirmDiscard, setConfirmDiscard] = useState(false)
@@ -135,7 +143,7 @@ export function MobileFocusPanel({
         </h2>
       </div>
 
-      <div className="relative mt-8 h-[260px] w-[260px]" data-testid="mobile-focus-ring">
+      <div className="relative mt-6 h-[260px] w-[260px]" data-testid="mobile-focus-ring">
         <svg
           width="260"
           height="260"
@@ -166,7 +174,19 @@ export function MobileFocusPanel({
         </div>
       </div>
 
-      <div className="mt-11 flex items-center justify-center gap-3.5">
+      {/* The task's row, with this block already poured in: what Today will
+          show once it is banked. No task, or no planned length: nothing. */}
+      {taskProgress && (
+        <div className="mt-6 w-full" data-testid="mobile-focus-task-strip">
+          <BlockStrip fills={liveProgressFills(taskProgress, elapsedMinutes)} className="h-3.5 w-full gap-1" />
+          <p className="mt-2 text-center text-xs text-share-onSurfaceVariant">
+            {formatMinutes(taskProgress.totalMinutes + elapsedMinutes)} of {formatMinutes(taskProgress.goalMinutes)} on
+            this task. The row fills as you work.
+          </p>
+        </div>
+      )}
+
+      <div className={`${taskProgress ? 'mt-7' : 'mt-11'} flex items-center justify-center gap-3.5`}>
         <button
           type="button"
           onClick={() => (hasBankableWork ? setConfirmDiscard(true) : reset())}
@@ -250,10 +270,6 @@ export function MobileFocusPanel({
       )}
 
       <div className="min-h-6 flex-1" aria-hidden="true" />
-
-      <p className="px-8 pb-6 text-center text-xs text-share-onSurfaceVariant/70">
-        Finishing this fills one box on the task
-      </p>
     </div>
   )
 }
@@ -312,7 +328,7 @@ function IdleFocus({
     }`
 
   return (
-    <div className={`${IDLE_COLUMN} relative pb-6`} data-testid="mobile-focus-idle">
+    <div className={`${COLUMN} relative pb-6`} data-testid="mobile-focus-idle">
       {/* Top-right, out of the flow, so it does not push the middle down. */}
       <SoundToggle size="phone" className="absolute right-0 top-0" />
 
