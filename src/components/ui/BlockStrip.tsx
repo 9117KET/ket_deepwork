@@ -20,6 +20,9 @@ const TONES = {
   done: { solid: 'bg-share-done', faded: 'bg-share-done/45' },
 } as const
 
+/** A block past the plan, whatever the strip's tone. */
+const OVER = { solid: 'bg-share-tertiary', faded: 'bg-share-tertiary/45' } as const
+
 interface BlockStripProps {
   fills: BlockFill[]
   tone?: keyof typeof TONES
@@ -32,12 +35,19 @@ export function BlockStrip({ fills, tone = 'primary', className = 'h-2.5 gap-[3p
   const colours = TONES[tone]
   return (
     <span aria-hidden="true" data-testid={testId} className={`flex min-w-0 ${className}`}>
-      {fills.map((fill, index) => (
-        <span key={index} className="flex h-full min-w-0 flex-1 overflow-hidden rounded-sm bg-share-hairline">
-          {fill.solid > 0 && <span className={`h-full ${colours.solid}`} style={{ width: `${fill.solid * 100}%` }} />}
-          {fill.faded > 0 && <span className={`h-full ${colours.faded}`} style={{ width: `${fill.faded * 100}%` }} />}
-        </span>
-      ))}
+      {fills.map((fill, index) => {
+        const paint = fill.over ? OVER : colours
+        return (
+          <span
+            key={index}
+            className="flex h-full min-w-0 basis-0 overflow-hidden rounded-sm bg-share-hairline"
+            style={{ flexGrow: fill.grow ?? 1 }}
+          >
+            {fill.solid > 0 && <span className={`h-full ${paint.solid}`} style={{ width: `${fill.solid * 100}%` }} />}
+            {fill.faded > 0 && <span className={`h-full ${paint.faded}`} style={{ width: `${fill.faded * 100}%` }} />}
+          </span>
+        )
+      })}
     </span>
   )
 }

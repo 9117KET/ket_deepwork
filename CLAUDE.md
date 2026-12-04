@@ -796,7 +796,7 @@ Features built around the *Deep Work* philosophy:
    On a coarse pointer the row is one full-width button under the title
    (`TaskProgressBar`: an 8px bar with a segment per block and a "1h15 / 1h30"
    caption) opening `TaskProgressSheet`, which offers the timer first and
-   hand-logging second. Rendered by `TaskItem` (via
+   hand-logging second. While a block runs, the phone Focus screen shows the same row under the countdown with the block in flight already poured in (`liveProgressFills` in `domain/blockStrip.ts`). Rendered by `TaskItem` (via
    `SectionColumn`) and `MustDoPinnedHeader`.
 
 7. **Time comes from the calendar** — a task's time is set by scheduling it into

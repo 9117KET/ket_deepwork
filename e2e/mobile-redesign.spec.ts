@@ -184,6 +184,20 @@ test.describe('mobile destinations', () => {
     await expect(running).toContainText('Write the sync design doc')
     await expect(running).toContainText('of a 45 minute block')
     await expect(running.getByRole('button', { name: 'Pause block' })).toBeVisible()
+    // The task's row sits under the controls, with this block poured in: the
+    // same blocks Today shows, and the figure in the same words.
+    const strip = running.getByTestId('mobile-focus-task-strip')
+    await expect(strip).toContainText(/\S+ of \S+ on this task/)
+    const blocks = await strip.locator('[aria-hidden="true"] > span').count()
+    expect(blocks).toBeGreaterThanOrEqual(2)
+    // It sits between the countdown and the controls, clear of the tab bar.
+    const [stripBox, pauseBox, barBox] = [
+      (await strip.boundingBox())!,
+      (await running.getByRole('button', { name: 'Pause block' }).boundingBox())!,
+      (await page.getByTestId('mobile-tab-bar').boundingBox())!,
+    ]
+    expect(stripBox.y + stripBox.height).toBeLessThanOrEqual(pauseBox.y)
+    expect(pauseBox.y + pauseBox.height, 'the controls run under the tab bar').toBeLessThanOrEqual(barBox.y)
     // The setup card is not also on screen.
     await expect(page.getByTestId('mobile-focus-idle')).toHaveCount(0)
   })

@@ -30,7 +30,8 @@ Flags raised: none. No table, endpoint, route, auth, secret, dependency or CI ch
 | Day gauge as 30-minute blocks; accessibility fixes | #52, merged | `e2e/redesign-today.spec.ts` gauge test; 79 navigation, panel, crawl and timer tests pass locally |
 | Review: each day a row of 30-minute blocks on one scale, habits as block marks | #53 | `src/domain/blockStrip.test.ts` (9); `e2e/redesign-review.spec.ts` (7: fills, one scale, 280px to 1280px, past week) |
 | Phone Habits: seven block marks and one note line per habit | #54 | `src/domain/habitWeek.test.ts` (`habitNote`); `e2e/mobile-redesign.spec.ts` Habits test; 61 phone tests pass locally |
-| Challenge member row: planned time as eight blocks | this change | `percentFills` unit tests; `e2e/challenge-guest.spec.ts` passes. Not seen in a browser: a guest cannot reach a member row |
+| Challenge member row: planned time as eight blocks | #55 | `percentFills` unit tests; `e2e/challenge-guest.spec.ts` passes. Not seen in a browser: a guest cannot reach a member row |
+| Phone Focus: the task's row of blocks under the countdown; the running screen fits one screen | #56 | `liveProgressFills` unit tests (5); `e2e/mobile-redesign.spec.ts` Focus test (strip between countdown and controls, controls clear of the tab bar). Departs from the artboard: the ring, Exit focus, Discard and its keep-or-discard question stay |
 
 `web-design-guidelines` ran on the changed files (4 Dec): 11 findings, none blocking. Fixed here: the phone bar is a `nav`, `MaterialIcon` is `aria-hidden`, the Top 3 hide-from-partner button shows on keyboard focus, the timer status is a `role="status"`. Open: no skip link; timer fields have no `name`; the Top 3 title is a clickable `span` with no keyboard path of its own; the timer bar animates width.
 
