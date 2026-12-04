@@ -7,10 +7,11 @@
  * The sidebar's `HabitChecklist` is a card among cards — it collapses, it sits
  * under a heading, it is one of nine things in a column. On a phone Habits is
  * the whole screen, so it gets a screen's worth of shape: the identity
- * statement as a real header rather than a line of small print, and seven dots
- * under every row instead of a bare streak number.
+ * statement as a real header rather than a line of small print, and seven
+ * block marks under every row with one line beside them (`habitNote`: the
+ * never-miss-twice warning, else the run, else the habit's anchor).
  *
- * The dots are the addition that matters. A streak count tells you the length
+ * The marks are the addition that matters. A streak count tells you the length
  * of a run but not whether you are in one — "0" reads the same for a habit you
  * dropped this morning and one you have never started. `computeHabitWeek` in
  * `domain/habitWeek.ts` separates those, and this row shows the difference:
@@ -24,7 +25,7 @@
 
 import { useState } from 'react'
 import type React from 'react'
-import { computeHabitWeek } from '../../domain/habitWeek'
+import { computeHabitWeek, habitNote } from '../../domain/habitWeek'
 import type { DayState, HabitDefinition } from '../../domain/types'
 
 interface MobileHabitsPanelProps {
@@ -42,7 +43,7 @@ interface MobileHabitsPanelProps {
   onEditHabits: () => void
 }
 
-const DOT_CLASS: Record<string, string> = {
+const MARK_CLASS: Record<string, string> = {
   done: 'bg-share-primary',
   broke: 'bg-share-tertiary',
   missed: 'bg-share-hairline',
@@ -124,7 +125,7 @@ export function MobileHabitsPanel({
         )}
       </div>
 
-      <div className="mt-5 flex flex-col gap-2">
+      <div className="mt-4 flex flex-col">
         {habits.length === 0 && (
           <button
             type="button"
@@ -138,7 +139,9 @@ export function MobileHabitsPanel({
           const isDone = completions[habit.id] === true
           const atRisk = atRiskHabitIds.has(habit.id)
           const week = computeHabitWeek(days, habit.id, selectedDay)
-          const streak = streaks[habit.id] ?? 0
+          // Ticking today answers the warning, so it stops being said.
+          const warn = atRisk && !isDone
+          const note = habitNote(warn, streaks[habit.id] ?? 0, habit.stackAnchor)
           const metaId = `habit-meta-${habit.id}`
           // The whole row is the control: a 24px box inside a tall row was the
           // only thing a thumb could hit before.
@@ -150,9 +153,7 @@ export function MobileHabitsPanel({
               aria-label={`${isDone ? 'Uncheck' : 'Check'} ${habit.label}`}
               aria-describedby={metaId}
               aria-pressed={isDone}
-              className={`flex min-h-[56px] w-full items-center gap-3 rounded-xl bg-share-surfaceContainerLow px-3.5 py-3 text-left ${
-                atRisk ? 'border border-share-tertiary' : ''
-              }`}
+              className="flex min-h-[64px] w-full items-center gap-3.5 border-b border-share-hairline py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-share-primary"
             >
               <span
                 aria-hidden="true"
@@ -170,29 +171,29 @@ export function MobileHabitsPanel({
               </span>
 
               <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-x-1.5">
-                  <span className="text-[15px] font-semibold text-share-onBg">{habit.label}</span>
-                  {atRisk && (
-                    <span className="text-caption font-bold text-share-tertiary">missed yesterday</span>
-                  )}
+                <span className={`block text-[15px] ${isDone ? 'text-share-onSurfaceVariant' : 'text-share-onBg'}`}>
+                  {habit.label}
                 </span>
-                <span className="mt-1.5 flex gap-1" aria-hidden="true">
-                  {week.map((d) => (
-                    <span key={d.iso} className={`h-2 w-2 rounded-full ${DOT_CLASS[d.state]}`} />
-                  ))}
+                <span className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <span className="flex shrink-0 gap-1" aria-hidden="true" data-testid="habit-week">
+                    {week.map((d) => (
+                      <span key={d.iso} className={`h-2 w-3.5 rounded-sm ${MARK_CLASS[d.state]}`} />
+                    ))}
+                  </span>
+                  <span
+                    id={metaId}
+                    className={`min-w-0 text-caption ${warn ? 'font-semibold text-share-tertiary' : 'text-share-onSurfaceDim'}`}
+                  >
+                    {note ?? <span className="sr-only">No run yet</span>}
+                  </span>
                 </span>
-              </span>
-
-              <span id={metaId} className="shrink-0 text-xs font-bold tabular-nums text-share-onSurfaceVariant">
-                <span className="sr-only">{atRisk ? 'Missed yesterday. ' : ''}Streak </span>
-                {streak}
               </span>
             </button>
           )
         })}
       </div>
 
-      <p className="mt-4 text-caption text-share-onSurfaceDim">Last 7 days.</p>
+      <p className="mt-3 text-caption text-share-onSurfaceDim">Each mark is a day. Last 7 days, today on the right.</p>
     </div>
   )
 }

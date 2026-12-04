@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeHabitWeek, countHabitWeekDone } from './habitWeek'
+import { computeHabitWeek, countHabitWeekDone, habitNote } from './habitWeek'
 
 /** Build a days record from a map of ISO date -> whether habit "h" was kept. */
 function days(map: Record<string, boolean>) {
@@ -91,5 +91,19 @@ describe('countHabitWeekDone', () => {
 
   it('is zero for an untouched habit', () => {
     expect(countHabitWeekDone(computeHabitWeek({}, 'h', '2026-09-07'))).toBe(0)
+  })
+})
+
+describe('habitNote', () => {
+  it('warns first, then names the run, then the anchor', () => {
+    expect(habitNote(true, 0, 'brush teeth')).toBe('Missed yesterday. Do not miss twice.')
+    expect(habitNote(false, 7, 'brush teeth')).toBe('7 days in a row')
+    expect(habitNote(false, 1)).toBe('1 day so far')
+    expect(habitNote(false, 0, ' brush teeth ')).toBe('After: brush teeth')
+  })
+
+  it('says nothing for a habit with no run and no anchor', () => {
+    expect(habitNote(false, 0)).toBeNull()
+    expect(habitNote(false, 0, '  ')).toBeNull()
   })
 })
