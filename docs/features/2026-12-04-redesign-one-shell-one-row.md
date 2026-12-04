@@ -1,0 +1,34 @@
+# Redesign 2026: one shell, one row
+
+Tier: Feature (UI only; no data shape, endpoint or route change).
+Design source: the "Deepblock redesign 2026: one shell, one row" canvas. Approved by the owner on 4 Dec 2026.
+
+## Brief
+
+The planner looked like two apps: a sidebar and a bottom bar that both showed between 768 and 1023px, two task-row anatomies, ten type sizes, rows 1,270px wide on a large screen. The redesign keeps the colours and typefaces and fixes structure.
+
+Acceptance criteria
+1. Exactly one navigation shows at every size: bottom bar on a phone, icon rail on a short screen, sidebar from tablet up.
+2. The rail keeps its links when a landscape notch insets it.
+3. The day column never exceeds 720px; Focus and Habits sit in a rail beside it from `lg`.
+4. No interface text is under 12px, and the timer numeral is Epilogue on every screen.
+5. A task's progress is drawn under its title on every pointer.
+
+Out of scope: any change to stored data, sync, the timer rules or the challenge backend.
+
+## Security (`/secure`)
+
+Flags raised: none. No table, endpoint, route, auth, secret, dependency or CI change. Guests now see the Challenges link in the sidebar; the page already refuses guests with a sign-in form (`e2e/challenge-guest.spec.ts`). Secret scan: GitGuardian on each pull request.
+
+## Slices and evidence
+
+| Slice | Pull request | Evidence |
+|---|---|---|
+| One navigation | #49, merged 4 Dec | lint, typecheck, unit 486; e2e 230 passed locally (one port-bound calendar test aside), CI green; seven sizes checked in a browser |
+| Rail under a notch | this change | `e2e/mobile-responsive.spec.ts` "the icon rail keeps its links when a landscape notch insets it"; before the fix a 47px inset left the links 0px wide |
+
+Not run: `web-design-guidelines` on the changed files; a real phone or tablet.
+
+## Rollback
+
+Each slice is one merge commit on `main`; revert that merge.

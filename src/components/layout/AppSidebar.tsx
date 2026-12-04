@@ -88,8 +88,7 @@ export function AppSidebar({ showCalendarLink = false, trailing }: AppSidebarPro
   return (
     <aside
       data-testid="app-sidebar"
-      className="fixed left-0 top-0 z-40 hidden h-dvh w-[240px] shrink-0 flex-col border-r border-share-outlineVariant/25 bg-[#161a1d] md:flex short:flex short:w-14"
-      style={{ paddingLeft: "env(safe-area-inset-left)" }}
+      className="app-sidebar fixed left-0 top-0 z-40 hidden h-dvh shrink-0 flex-col border-r border-share-outlineVariant/25 bg-[#161a1d] md:flex short:flex"
     >
       {/* Brand */}
       <div className="flex items-center gap-2.5 px-5 py-5 border-b border-share-outlineVariant/15 short:hidden">
