@@ -94,7 +94,7 @@ export function AccountMenu({
           <div className="max-w-[180px] truncate font-medium">
             {userEmail ?? "Account"}
           </div>
-          <div className="text-[11px] text-share-onSurfaceVariant">Menu</div>
+          <div className="text-caption text-share-onSurfaceVariant">Menu</div>
         </div>
         <span className="sr-only">Open account menu</span>
         <span className="px-1 text-share-onSurfaceVariant" aria-hidden="true">

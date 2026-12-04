@@ -262,7 +262,7 @@ export function SectionColumn({
         {summary && <span className="pointer-events-none relative text-xs text-share-onSurfaceDim">{summary}</span>}
         {isOverloaded && (
           <span
-            className="pointer-events-none relative ml-auto flex items-center gap-1 rounded bg-share-tertiary/15 px-1.5 py-0.5 text-[11px] font-medium text-share-tertiary"
+            className="pointer-events-none relative ml-auto flex items-center gap-1 rounded bg-share-tertiary/15 px-1.5 py-0.5 text-caption font-medium text-share-tertiary"
             title={`${incompleteRootCount} incomplete tasks - trim to stay focused`}
           >
             <AlertTriangle className="h-3 w-3" /> {incompleteRootCount} open

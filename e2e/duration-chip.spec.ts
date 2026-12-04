@@ -80,7 +80,7 @@ async function readTask(page: Page, id: string) {
 
 /** A desktop row: the parent of the label holding its title. */
 function desktopRow(page: Page, title: string) {
-  return page.locator('label').filter({ hasText: title }).locator('xpath=..').first()
+  return page.locator('label').filter({ hasText: title }).locator('xpath=../..').first()
 }
 
 function chipOf(page: Page, title: string) {

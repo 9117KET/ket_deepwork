@@ -25,7 +25,8 @@ Flags raised: none. No table, endpoint, route, auth, secret, dependency or CI ch
 | Slice | Pull request | Evidence |
 |---|---|---|
 | One navigation | #49, merged 4 Dec | lint, typecheck, unit 486; e2e 230 passed locally (one port-bound calendar test aside), CI green; seven sizes checked in a browser |
-| Rail under a notch | this change | `e2e/mobile-responsive.spec.ts` "the icon rail keeps its links when a landscape notch insets it"; before the fix a 47px inset left the links 0px wide |
+| Rail under a notch | #50, merged 4 Dec | `e2e/mobile-responsive.spec.ts` "the icon rail keeps its links when a landscape notch insets it"; before the fix a 47px inset left the links 0px wide |
+| Today: column, strip, type floor, timer face | this change | `e2e/redesign-today.spec.ts` (5 tests); full e2e run locally: every failure was a selector tied to the old markup (row parent, `p.font-mono`), updated here; the affected specs then passed 30 of 30. 24 uses of 9 to 11px text lifted to the 12px caption |
 
 Not run: `web-design-guidelines` on the changed files; a real phone or tablet.
 

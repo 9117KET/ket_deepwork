@@ -76,7 +76,7 @@ export function CompletionClaimPrompt({
         {total === 1 ? '1 block' : `${total} blocks`} unlogged. How many did you do?
       </p>
       {queuedAfter > 0 && (
-        <p className="mt-0.5 text-[11px] text-share-onSurfaceVariant/70">
+        <p className="mt-0.5 text-caption text-share-onSurfaceVariant/70">
           {queuedAfter === 1 ? '1 more subtask after this' : `${queuedAfter} more after this`}
         </p>
       )}

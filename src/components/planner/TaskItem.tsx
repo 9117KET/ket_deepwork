@@ -321,7 +321,7 @@ export function TaskItem({
     fn?.()
   }
 
-  const badgeSize = isCoarse ? 'text-[11px]' : 'text-[10px]'
+  const badgeSize = isCoarse ? 'text-caption' : 'text-caption'
   const badges = (
     <>
       {task.isShallow && (
@@ -602,7 +602,8 @@ export function TaskItem({
             alone it once shrank to a character per line ("Revie / w pull").
             basis-0 lets it share the line with the schedule chip, and the row
             still wraps below 8rem. */}
-        <label className="flex min-w-[8rem] flex-1 basis-0 cursor-pointer items-center gap-2">
+        <div className={`flex flex-1 basis-0 flex-col gap-1 ${progress ? 'min-w-[12rem]' : 'min-w-[8rem]'}`}>
+        <label className="flex cursor-pointer items-center gap-2">
           <input
             type="checkbox"
             checked={task.isDone}
@@ -637,6 +638,17 @@ export function TaskItem({
           )}
           {badges}
         </label>
+        {progress && (
+          // Indented by the checkbox and its gap: the strip starts where the title does.
+          <TaskProgressBoxes
+            progress={progress}
+            taskId={task.id}
+            onStartBlock={onStartBlock}
+            onOpenActions={onOpenProgressSheet}
+            className="self-start pl-7 sm:pl-6"
+          />
+        )}
+        </div>
         {canEditTime && (
           <span className="flex shrink-0 items-center gap-1">
             {onSchedule && !isSubtask && !task.isDone && (
@@ -647,14 +659,6 @@ export function TaskItem({
               onChange={(minutes) => onUpdateTask?.({ durationMinutes: minutes })}
             />
           </span>
-        )}
-        {progress && (
-          <TaskProgressBoxes
-            progress={progress}
-            taskId={task.id}
-            onStartBlock={onStartBlock}
-            onOpenActions={onOpenProgressSheet}
-          />
         )}
       </div>
       {menu && (

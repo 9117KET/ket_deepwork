@@ -221,7 +221,7 @@ export function DeepWorkTimer({ timer, breakMinutes, onSetBlockLength, onReturnT
         ) : (
           <div className="space-y-1">
             <div className="flex items-baseline justify-between">
-              <p className="font-mono text-2xl sm:text-3xl">
+              <p data-testid="timer-clock" className="font-shareHeadline text-[2.5rem] font-extrabold leading-none tabular-nums tracking-[-0.02em] text-share-onBg">
                 {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
               </p>
               <p className="text-xs text-share-onSurfaceVariant capitalize">{status}</p>

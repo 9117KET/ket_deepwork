@@ -26,7 +26,7 @@ export function ScheduleChip({
       aria-label={scheduledAt ? `Scheduled at ${scheduledAt}. Change` : 'Schedule in calendar'}
     >
       <span
-        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] tabular-nums transition-colors ${
+        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-caption tabular-nums transition-colors ${
           scheduledAt
             ? 'border-share-primary/40 bg-share-primary/10 text-share-primary group-hover/chip:border-share-primary'
             : 'border-share-outlineVariant/40 text-share-onSurfaceVariant group-hover/chip:border-share-primary/60 group-hover/chip:text-share-primary'

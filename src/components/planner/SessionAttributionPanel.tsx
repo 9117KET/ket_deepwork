@@ -92,7 +92,7 @@ export function SessionAttributionPanel({
               </select>
             </div>
           ))}
-          <p className="text-[11px] text-share-onSurfaceVariant">
+          <p className="text-caption text-share-onSurfaceVariant">
             Moving a block keeps its minutes exactly as they were recorded.
           </p>
         </div>

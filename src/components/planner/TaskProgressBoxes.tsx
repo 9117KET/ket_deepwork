@@ -63,7 +63,7 @@ export function TaskProgressBoxes({
     <span
       role="group"
       aria-label={summary}
-      className={`inline-flex shrink-0 items-center gap-1.5 [--chip-h:1.375rem] [--chip-w:1.75rem] sm:[--chip-h:1.125rem] sm:[--chip-w:1.5rem] ${className ?? ''}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 [--chip-h:1.5rem] [--chip-w:1.75rem] ${className ?? ''}`}
     >
       {isCollapsed ? (
         <CollapsedBar
@@ -333,7 +333,7 @@ function Total({
   const text = countdown ?? `${formatMinutes(progress.totalMinutes)}/${formatMinutes(progress.goalMinutes)}`
 
   if (!onOpenActions) {
-    return <span className={`shrink-0 text-[10px] tabular-nums ${tone}`} title={summary}>{text}</span>
+    return <span className={`shrink-0 text-caption tabular-nums ${tone}`} title={summary}>{text}</span>
   }
 
   return (
@@ -346,7 +346,7 @@ function Total({
       }}
       title={`${summary}. Log time by hand`}
       aria-label={`${summary}. Log time by hand`}
-      className={`-my-[15px] shrink-0 rounded px-1 py-[15px] text-[10px] sm:-my-2 sm:py-2 tabular-nums underline decoration-dotted underline-offset-2 hover:text-share-onSurface focus:outline-none focus-visible:ring-1 focus-visible:ring-share-primary ${tone}`}
+      className={`-my-[15px] shrink-0 rounded px-1 py-[15px] text-caption sm:-my-2 sm:py-2 tabular-nums underline decoration-dotted underline-offset-2 hover:text-share-onSurface focus:outline-none focus-visible:ring-1 focus-visible:ring-share-primary ${tone}`}
     >
       {text}
     </button>

@@ -167,7 +167,7 @@ export function FocusMode({
         </div>
 
         <div className="max-w-[400px]">
-          <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-share-primary">
+          <p className="text-caption font-extrabold uppercase tracking-[0.1em] text-share-primary">
             Working on
           </p>
           <h2 className="mt-3.5 font-shareHeadline text-3xl font-extrabold leading-tight tracking-[-0.02em]">

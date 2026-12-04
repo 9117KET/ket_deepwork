@@ -71,7 +71,7 @@ export function HabitChecklist({
             {doneCount}/{totalCount}
           </span>
           {collapsed && identityStatement && (
-            <span className="min-w-0 truncate text-[10px] italic text-share-onSurfaceVariant/60">
+            <span className="min-w-0 truncate text-caption italic text-share-onSurfaceVariant/60">
               &ldquo;{identityStatement}&rdquo;
             </span>
           )}
