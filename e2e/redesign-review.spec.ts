@@ -98,8 +98,17 @@ for (const view of [
     await page.setViewportSize({ width: view.width, height: view.height })
     await page.goto('/review')
     await expect(page.getByTestId('review-days')).toBeVisible()
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-    expect(overflow).toBeLessThanOrEqual(0)
+    // Measured once the web fonts are in: a fallback face is wider and says nothing about the page.
+    await page.evaluate(() => document.fonts.ready)
+    const wide = await page.evaluate(() => {
+      const limit = document.documentElement.clientWidth
+      const over = [...document.querySelectorAll('body *')]
+        .filter((el) => el.getBoundingClientRect().right > limit + 0.5)
+        .map((el) => el.tagName + '.' + String(el.className).slice(0, 50) + ' right=' + el.getBoundingClientRect().right.toFixed(1) + ' ' + (el.textContent ?? '').slice(0, 30))
+      return { overflow: document.documentElement.scrollWidth - limit, over }
+    })
+    expect(wide.over, 'elements past the right edge').toEqual([])
+    expect(wide.overflow).toBeLessThanOrEqual(0)
     expect(await tinyTexts(page, 12)).toEqual([])
   })
 }
