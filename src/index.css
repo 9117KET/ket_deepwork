@@ -5,6 +5,8 @@
 @layer base {
   :root {
     color-scheme: dark;
+    /* One name for the left inset, so a test can stand in for a notch. */
+    --safe-left: env(safe-area-inset-left, 0px);
   }
 
   body {
@@ -81,8 +83,21 @@
 
   /* Landscape notches eat into the left/right edges. */
   .px-safe {
-    padding-left: env(safe-area-inset-left);
+    padding-left: var(--safe-left);
     padding-right: env(safe-area-inset-right);
+  }
+
+  /* The sidebar is fixed, so it cannot inherit px-safe. The inset is added to
+     its width, never taken out of it: a 56px rail padded by a 47px notch has
+     9px left for its links. */
+  .app-sidebar {
+    width: calc(240px + var(--safe-left));
+    padding-left: var(--safe-left);
+  }
+  @media (max-height: 500px) {
+    .app-sidebar {
+      width: calc(3.5rem + var(--safe-left));
+    }
   }
 
   /* Minimum comfortable touch target (WCAG 2.5.8 / Apple HIG = 44px).

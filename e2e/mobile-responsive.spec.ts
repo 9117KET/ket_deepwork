@@ -232,6 +232,26 @@ for (const view of ONE_NAV) {
   })
 }
 
+test('the icon rail keeps its links when a landscape notch insets it', async ({ page }) => {
+  // Playwright reports no safe area, so the inset is set by hand: 47px is an
+  // iPhone's notch side in landscape.
+  await injectGuestState(page)
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('/planner')
+  await settle(page)
+  await page.addStyleTag({ content: ':root{--safe-left:47px}' })
+
+  const geom = await page.evaluate(() => {
+    const aside = document.querySelector('[data-testid="app-sidebar"]')!.getBoundingClientRect()
+    const link = document.querySelector('[data-testid="app-sidebar"] nav a')!.getBoundingClientRect()
+    const main = document.querySelector('main')!.getBoundingClientRect()
+    return { asideRight: aside.right, linkLeft: link.left, linkWidth: link.width, mainLeft: main.left }
+  })
+  expect(geom.linkLeft, 'links start under the notch').toBeGreaterThanOrEqual(47)
+  expect(geom.linkWidth, 'links squeezed by the notch').toBeGreaterThanOrEqual(40)
+  expect(geom.mainLeft, 'content starts under the rail').toBeGreaterThanOrEqual(geom.asideRight)
+})
+
 test('the sidebar opens Focus and comes back to Today on a tablet', async ({ page }) => {
   await injectGuestState(page)
   await page.setViewportSize({ width: 800, height: 900 })
