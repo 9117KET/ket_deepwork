@@ -22,7 +22,6 @@ import { AppSidebar } from "./AppSidebar";
 export interface AppChromeProps {
   children: ReactNode;
   showCalendarLink?: boolean;
-  showChallengeLink?: boolean;
   /** AccountMenu slot - rendered in sidebar bottom on desktop, top-right on mobile. */
   trailing?: ReactNode;
   /** When true, render a plain full-width layout with no sidebar (e.g. the privacy page). */
@@ -32,7 +31,6 @@ export interface AppChromeProps {
 export function AppChrome({
   children,
   showCalendarLink = false,
-  showChallengeLink = false,
   trailing,
   hideSidebar = false,
 }: AppChromeProps) {
@@ -47,14 +45,14 @@ export function AppChrome({
   return (
     <div className="min-h-dvh bg-share-bg px-safe font-shareSans text-share-onBg selection:bg-share-primary/30 md:h-dvh md:overflow-hidden">
       {/* Fixed sidebar — AppSidebar already has `hidden md:flex` so it is CSS-hidden on mobile */}
-      <AppSidebar showCalendarLink={showCalendarLink} showChallengeLink={showChallengeLink} trailing={trailing} />
+      <AppSidebar showCalendarLink={showCalendarLink} trailing={trailing} />
 
       {/* Main area — offset by sidebar width on desktop; full-width on mobile */}
-      <div className="flex flex-col md:ml-[240px] md:h-dvh md:overflow-hidden">
+      <div className="flex flex-col md:ml-[240px] md:h-dvh md:overflow-hidden short:ml-14">
         {/* Mobile-only header: app name + account menu, kept slim so the day
             starts high on a phone. */}
         {trailing && (
-          <div className="flex items-center justify-between px-4 py-1 border-b border-share-outlineVariant/20 flex-shrink-0 md:hidden">
+          <div className="flex items-center justify-between px-4 py-1 border-b border-share-outlineVariant/20 flex-shrink-0 md:hidden short:flex">
             <span className="font-shareHeadline font-black text-sm text-share-onBg">Deepblock</span>
             <div className="flex items-center gap-1">{trailing}</div>
           </div>

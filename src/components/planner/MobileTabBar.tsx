@@ -84,13 +84,12 @@ export function MobileTabBar({ activeTab, onTabChange, reviewActive }: MobileTab
   const { pathname } = useLocation()
   const challengesActive = pathname.startsWith('/challenge') || pathname.startsWith('/admin/challenges')
   return (
-    // Hidden at lg+, where the planner's right rail replaces these tabs. Between
-    // md and lg the AppChrome sidebar (fixed, 240px) is already showing, so the
-    // bar starts after it instead of spanning the full width and covering the
-    // sidebar's account menu.
+    // A phone's navigation only. From md the sidebar carries the same five
+    // destinations, and on a short screen (a phone held sideways) its icon
+    // rail does: one navigation at a time, never two.
     <div
       data-testid="mobile-tab-bar"
-      className="fixed bottom-0 left-0 right-0 z-[60] border-t border-share-hairline bg-share-barBg pb-safe-nav md:left-[240px] lg:hidden"
+      className="fixed bottom-0 left-0 right-0 z-[60] border-t border-share-hairline bg-share-barBg pb-safe-nav md:hidden short:hidden"
       // A fixed bar cannot inherit the shell's px-safe, so it clears a
       // landscape notch itself.
       style={{

@@ -688,6 +688,14 @@ gate in `e2e/mobile-responsive.spec.ts`:
    (`max-height: 500px`) trims vertical chrome; `touch:` targets coarse pointers.
    Fixed chrome must stay under 30% of a 390px-tall screen.
 
+5. **One navigation at a time.** A phone has the five-tab `MobileTabBar`; from
+   `md` the `AppSidebar` replaces it, and on a short screen (`short:`, a phone
+   held sideways) the sidebar is a 56px icon rail. Below `lg` the sidebar also
+   links Focus and Habits (`/?tab=focus`, `/?tab=habits`), because the planner
+   has no right rail there. Which item is lit is `activeNavKey` in
+   `src/domain/navActive.ts`. Design source: the "Deepblock redesign 2026"
+   canvas.
+
 Utilities live in `src/index.css` under `@layer utilities`; breakpoints in
 `tailwind.config.js`.
 

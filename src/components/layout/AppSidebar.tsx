@@ -1,18 +1,27 @@
 /**
  * AppSidebar.tsx
  *
- * Fixed left sidebar for desktop layout (md+).
- * Phones use the planner's MobileTabBar instead.
+ * The one navigation from tablet width up, and on any screen too short for a
+ * bottom bar.
+ *
+ * Three shapes, never two at once (the phone's MobileTabBar is the fourth):
+ *  - a labelled sidebar from `md`. Below `lg` it also carries Focus and
+ *    Habits, because there the planner has no right rail to hold them; from
+ *    `lg` they live in that rail and the links go away.
+ *  - a 56px icon rail on a short screen (`short:`, a phone held sideways),
+ *    whatever its width. A bottom bar there costs 15% of a 390px-tall screen
+ *    and the old sidebar-plus-bar cost a third of the width as well.
+ * Before this the sidebar and the tab bar both showed between 768 and 1023px.
  */
 
 import type { ReactNode } from "react";
-import { NavLink } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { MaterialIcon } from "../ui/MaterialIcon";
 import { useIsAdmin } from "../../hooks/useIsAdmin";
+import { activeNavKey } from "../../domain/navActive";
 
 export interface AppSidebarProps {
   showCalendarLink?: boolean;
-  showChallengeLink?: boolean;
   trailing?: ReactNode;
 }
 
@@ -21,11 +30,14 @@ interface NavItem {
   label: string;
   icon: string;
   to: string;
-  end?: boolean;
+  /** Shown only below `lg`: from there the planner's rail holds it. */
+  compactOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { key: "today", label: "Today", icon: "today", to: "/", end: true },
+  { key: "today", label: "Today", icon: "today", to: "/?tab=today" },
+  { key: "focus", label: "Focus", icon: "timer", to: "/?tab=focus", compactOnly: true },
+  { key: "habits", label: "Habits", icon: "check", to: "/?tab=habits", compactOnly: true },
   { key: "review", label: "Review", icon: "insights", to: "/review" },
 ];
 
@@ -53,26 +65,34 @@ const ADMIN_ITEM: NavItem = {
 
 function navItemClass(isActive: boolean) {
   return [
-    "flex w-full touch-target-coarse items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors",
+    "flex w-full touch-target-coarse items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors short:justify-center short:px-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg",
     isActive
       ? "bg-share-primary/10 text-share-primary font-semibold"
       : "text-share-onSurfaceVariant hover:bg-share-surfaceContainerHigh hover:text-share-onSurface",
   ].join(" ");
 }
 
-export function AppSidebar({ showCalendarLink = false, showChallengeLink = false, trailing }: AppSidebarProps) {
+export function AppSidebar({ showCalendarLink = false, trailing }: AppSidebarProps) {
   const isAdmin = useIsAdmin();
+  const { pathname, search } = useLocation();
+  const activeKey = activeNavKey(pathname, search);
+  // Challenges is always here, as it is on the phone's bar: a guest who opens
+  // it is told how to take part.
   const items = [
     ...NAV_ITEMS,
-    ...(showChallengeLink ? [CHALLENGE_ITEM] : []),
+    CHALLENGE_ITEM,
     ...(showCalendarLink ? [CALENDAR_ITEM] : []),
     ...(isAdmin ? [ADMIN_ITEM] : []),
   ];
 
   return (
-    <aside className="fixed left-0 top-0 z-40 hidden h-dvh w-[240px] shrink-0 flex-col border-r border-share-outlineVariant/25 bg-[#161a1d] md:flex">
+    <aside
+      data-testid="app-sidebar"
+      className="fixed left-0 top-0 z-40 hidden h-dvh w-[240px] shrink-0 flex-col border-r border-share-outlineVariant/25 bg-[#161a1d] md:flex short:flex short:w-14"
+      style={{ paddingLeft: "env(safe-area-inset-left)" }}
+    >
       {/* Brand */}
-      <div className="flex items-center gap-2.5 px-5 py-5 border-b border-share-outlineVariant/15">
+      <div className="flex items-center gap-2.5 px-5 py-5 border-b border-share-outlineVariant/15 short:hidden">
         <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-share-primary/15">
           <span className="h-2.5 w-2.5 rounded-full bg-share-primary" />
         </div>
@@ -82,22 +102,24 @@ export function AppSidebar({ showCalendarLink = false, showChallengeLink = false
       </div>
 
       {/* Nav links */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5">
+      <nav aria-label="Sections" className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5 short:px-1.5 short:py-1.5">
         {items.map((item) => (
-          <NavLink
+          <Link
             key={item.key}
             to={item.to}
-            end={item.end}
-            className={({ isActive }) => navItemClass(isActive)}
+            aria-current={activeKey === item.key ? "page" : undefined}
+            aria-label={item.label}
+            title={item.label}
+            className={`${navItemClass(activeKey === item.key)} ${item.compactOnly ? "lg:hidden" : ""}`}
           >
             <MaterialIcon name={item.icon} className="shrink-0 text-[1.2rem]" />
-            <span>{item.label}</span>
-          </NavLink>
+            <span className="short:hidden">{item.label}</span>
+          </Link>
         ))}
       </nav>
 
       {trailing && (
-        <div className="px-3 pb-4 pt-2 border-t border-share-outlineVariant/15">
+        <div className="px-3 pb-4 pt-2 border-t border-share-outlineVariant/15 short:hidden">
           <div className="flex items-center px-1 py-1">{trailing}</div>
         </div>
       )}

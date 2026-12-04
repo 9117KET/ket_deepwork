@@ -192,28 +192,60 @@ test('planner content clears its fixed bottom bar when scrolled to the end', asy
   ).toBeLessThanOrEqual(result!.barTop + 1)
 })
 
-test('planner tab bar does not overlap the desktop sidebar at tablet widths', async ({ page }) => {
-  // Regression: MobileTabBar is lg:hidden but AppChrome's sidebar appears at md,
-  // so between 768px and 1023px both were on screen and the full-width tab bar
-  // covered the sidebar's account menu.
+// One navigation at a time. The bar and the sidebar both showed between 768
+// and 1023px, and on a phone held sideways they took a third of the width and
+// 15% of the height between them.
+const ONE_NAV = [
+  { name: 'phone', width: 390, height: 844, nav: 'bar' },
+  { name: 'Fold cover', width: 280, height: 653, nav: 'bar' },
+  { name: 'landscape phone', width: 844, height: 390, nav: 'rail' },
+  { name: 'tablet', width: 800, height: 900, nav: 'sidebar' },
+  { name: 'laptop', width: 1280, height: 800, nav: 'sidebar' },
+] as const
+
+for (const view of ONE_NAV) {
+  test(`a ${view.name} (${view.width}x${view.height}) shows one navigation: the ${view.nav}`, async ({ page }) => {
+    await injectGuestState(page)
+    await page.setViewportSize({ width: view.width, height: view.height })
+    await page.goto('/planner')
+    await settle(page)
+
+    const bar = page.getByTestId('mobile-tab-bar')
+    const sidebar = page.getByTestId('app-sidebar')
+    if (view.nav === 'bar') {
+      await expect(bar).toBeVisible()
+      await expect(sidebar).toBeHidden()
+      return
+    }
+    await expect(bar).toBeHidden()
+    await expect(sidebar).toBeVisible()
+    const width = (await sidebar.boundingBox())!.width
+    if (view.nav === 'rail') expect(width).toBeLessThanOrEqual(60)
+    else expect(width).toBe(240)
+    // Below lg the planner has no right rail, so the sidebar carries all five.
+    const labels = await sidebar.getByRole('link').evaluateAll((links) =>
+      links.filter((l) => getComputedStyle(l).display !== 'none').map((l) => l.getAttribute('aria-label')),
+    )
+    expect(labels).toEqual(
+      view.width < 1024 ? ['Today', 'Focus', 'Habits', 'Review', 'Challenges'] : ['Today', 'Review', 'Challenges'],
+    )
+  })
+}
+
+test('the sidebar opens Focus and comes back to Today on a tablet', async ({ page }) => {
   await injectGuestState(page)
   await page.setViewportSize({ width: 800, height: 900 })
   await page.goto('/planner')
   await settle(page)
+  const sidebar = page.getByTestId('app-sidebar')
 
-  const geom = await page.evaluate(() => {
-    const aside = document.querySelector('aside')
-    const barEl = document.querySelector('[data-testid="mobile-tab-bar"]')
-    const bar = barEl ? barEl.getBoundingClientRect() : null
-    return { asideRight: aside ? aside.getBoundingClientRect().right : null, barLeft: bar ? bar.left : null }
-  })
+  await sidebar.getByRole('link', { name: 'Focus' }).click()
+  await expect(sidebar.getByRole('link', { name: 'Focus' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: /^Start/ }).first()).toBeVisible()
 
-  expect(geom.barLeft, 'planner tab bar not found at 800px').not.toBeNull()
-  expect(geom.asideRight, 'sidebar not found at 800px').not.toBeNull()
-  expect(
-    geom.barLeft!,
-    `tab bar starts at ${geom.barLeft}px, under a sidebar ending at ${geom.asideRight}px`,
-  ).toBeGreaterThanOrEqual(geom.asideRight!)
+  await sidebar.getByRole('link', { name: 'Today' }).click()
+  await expect(sidebar.getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('input[name="new-task"]').first()).toBeVisible()
 })
 
 // ─────────────────────────────────────────────────────────────────────────────

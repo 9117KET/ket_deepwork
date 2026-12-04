@@ -124,7 +124,7 @@ export function CalendarSyncPage() {
   };
 
   return (
-    <AppChrome showCalendarLink={isAuthenticated} showChallengeLink={isAuthenticated}>
+    <AppChrome showCalendarLink={isAuthenticated}>
       <div className="mx-auto max-w-3xl px-4 py-6 md:px-8 pb-28 md:pb-10">
         <header className="mb-6">
           <h1 className="font-shareHeadline text-2xl font-black text-share-onSurface">

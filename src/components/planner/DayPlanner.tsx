@@ -831,7 +831,7 @@ export function DayPlanner() {
       )}
       {/* Spacer so content doesn't hide behind the fixed MobileTabBar (68px
           plus the home-indicator inset; 4.5rem leaves a little air). */}
-      <div className="h-[calc(4.5rem+env(safe-area-inset-bottom))] lg:hidden" />
+      <div className="h-[calc(4.5rem+env(safe-area-inset-bottom))] md:hidden short:hidden" />
 
       {/* ── Transient prompts ─────────────────────────────────────────── */}
       {blockNotice && (
