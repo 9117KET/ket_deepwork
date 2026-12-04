@@ -95,7 +95,7 @@ function row(page: Page, id: string) {
   const title = [...MIXED, ...EXTRA].find((t) => t.id === id)!.title
   return page
     .locator(`[data-task-id="${id}"]`)
-    .or(page.locator('label').filter({ hasText: title }).locator('xpath=..'))
+    .or(page.locator('label').filter({ hasText: title }).locator('xpath=../..'))
     .first()
 }
 

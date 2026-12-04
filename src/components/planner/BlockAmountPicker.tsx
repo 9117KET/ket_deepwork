@@ -74,7 +74,7 @@ export function BlockAmountPicker({
           )
         })}
       </div>
-      <p className="mt-1.5 text-[11px] text-share-onSurfaceVariant">
+      <p className="mt-1.5 text-caption text-share-onSurfaceVariant">
         {describeSelection(options, value)}
       </p>
     </div>

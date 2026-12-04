@@ -77,13 +77,13 @@ export function CalendarTimeline({ status, events, isToday, now }: CalendarTimel
     <section aria-label="Calendar" className="rounded-2xl border border-share-outlineVariant/25 bg-share-surfaceContainer px-4 py-3">
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-share-onSurfaceVariant">Calendar</h2>
-        {status === 'error' && <span className="text-[11px] text-amber-300">Offline — showing last known</span>}
+        {status === 'error' && <span className="text-caption text-amber-300">Offline — showing last known</span>}
       </div>
 
       {allDay.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {allDay.map((e) => (
-            <span key={e.id} className="rounded-md bg-share-surfaceContainerHigh px-2 py-0.5 text-[11px] text-share-onSurface">
+            <span key={e.id} className="rounded-md bg-share-surfaceContainerHigh px-2 py-0.5 text-caption text-share-onSurface">
               {e.title}
             </span>
           ))}
@@ -101,7 +101,7 @@ export function CalendarTimeline({ status, events, isToday, now }: CalendarTimel
             <button
               type="button"
               onClick={() => setShowEarlier((v) => !v)}
-              className="mt-1.5 text-[11px] text-share-onSurfaceVariant/70 hover:text-share-onSurface"
+              className="mt-1.5 text-caption text-share-onSurfaceVariant/70 hover:text-share-onSurface"
             >
               {showEarlier ? 'Hide earlier' : `${earlier.length} earlier`}
             </button>
@@ -133,7 +133,7 @@ export function CalendarTimeline({ status, events, isToday, now }: CalendarTimel
                       </span>
                       <span className="min-w-0 flex-1 truncate text-sm text-share-onSurface">{e.title}</span>
                       {e.taskId && (
-                        <span className="shrink-0 rounded bg-share-primary/10 px-1.5 text-[10px] font-semibold text-share-primary">
+                        <span className="shrink-0 rounded bg-share-primary/10 px-1.5 text-caption font-semibold text-share-primary">
                           task
                         </span>
                       )}

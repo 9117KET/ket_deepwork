@@ -671,7 +671,7 @@ export function DayPlanner() {
 
   return (
     <FocusBlockContext.Provider value={focusBlockValue}>
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6">
+      <div className="mx-auto max-w-[720px] lg:grid lg:max-w-[1084px] lg:grid-cols-[minmax(0,720px)_300px] xl:grid-cols-[minmax(0,720px)_340px] lg:items-start lg:gap-6">
         {/* ── The day ─────────────────────────────────────────────────── */}
         <div className={`space-y-3 ${mobileTab !== "today" ? "hidden lg:block" : ""}`}>
           {/* A block that ran out while the app was closed, waiting to be claimed. */}

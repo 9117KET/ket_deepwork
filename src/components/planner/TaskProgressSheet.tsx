@@ -265,7 +265,7 @@ function ManualLogPanel({
       <div className="flex items-center gap-2">
         <Clock className="h-4 w-4 shrink-0 text-share-onSurfaceVariant" />
         <span className="text-sm text-share-onSurface">Log time by hand</span>
-        <span className="ml-auto text-[11px] text-share-onSurfaceVariant">fills faded</span>
+        <span className="ml-auto text-caption text-share-onSurfaceVariant">fills faded</span>
       </div>
 
       <div className="mt-2 flex gap-1 text-xs">

@@ -50,7 +50,7 @@ export function BlockLengthLine({
   return (
     <div
       className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${
-        phone ? 'text-xs text-share-onSurfaceVariant' : 'text-[11px] text-share-onSurfaceVariant/70'
+        phone ? 'text-xs text-share-onSurfaceVariant' : 'text-caption text-share-onSurfaceVariant/70'
       }`}
     >
       <span className="flex items-center gap-1">

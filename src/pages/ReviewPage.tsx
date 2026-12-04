@@ -210,7 +210,7 @@ export function ReviewPage() {
               const isToday = iso === today;
               return (
                 <div key={iso} className="flex flex-1 flex-col items-center gap-1">
-                  <span className="min-h-[1rem] text-[11px] tabular-nums text-share-onSurfaceVariant">
+                  <span className="min-h-[1rem] text-caption tabular-nums text-share-onSurfaceVariant">
                     {minutes > 0 ? formatHours(minutes) : ""}
                   </span>
                   <div className="flex h-20 w-full items-end">
@@ -227,7 +227,7 @@ export function ReviewPage() {
                       <div className="h-[4%] w-full rounded-md bg-share-hairline" title={`${iso}: 0 min`} />
                     )}
                   </div>
-                  <span className={`text-[11px] ${isToday ? "font-bold text-share-primary" : "text-share-onSurfaceDim"}`}>
+                  <span className={`text-caption ${isToday ? "font-bold text-share-primary" : "text-share-onSurfaceDim"}`}>
                     {WEEKDAY_LETTERS[i]}
                   </span>
                 </div>

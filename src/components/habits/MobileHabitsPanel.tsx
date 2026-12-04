@@ -173,7 +173,7 @@ export function MobileHabitsPanel({
                 <span className="flex flex-wrap items-center gap-x-1.5">
                   <span className="text-[15px] font-semibold text-share-onBg">{habit.label}</span>
                   {atRisk && (
-                    <span className="text-[11px] font-bold text-share-tertiary">missed yesterday</span>
+                    <span className="text-caption font-bold text-share-tertiary">missed yesterday</span>
                   )}
                 </span>
                 <span className="mt-1.5 flex gap-1" aria-hidden="true">
@@ -192,7 +192,7 @@ export function MobileHabitsPanel({
         })}
       </div>
 
-      <p className="mt-4 text-[11px] text-share-onSurfaceDim">Last 7 days.</p>
+      <p className="mt-4 text-caption text-share-onSurfaceDim">Last 7 days.</p>
     </div>
   )
 }

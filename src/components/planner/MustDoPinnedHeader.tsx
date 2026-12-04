@@ -160,6 +160,7 @@ export function MustDoPinnedHeader({
         taskId={task.id}
         onStartBlock={onStartBlock ? (minutes) => onStartBlock(task.id, minutes) : undefined}
         onOpenActions={onOpenProgressSheet ? () => onOpenProgressSheet(task.id) : undefined}
+        className="self-start pl-6"
       />
     )
   }
@@ -523,7 +524,7 @@ export function MustDoPinnedHeader({
               ? rootTasks.map((task, idx) => renderPhoneRow(task, idx, 'remove'))
               : rootTasks.map((task, idx) => (
               <div key={task.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 group">
-                <span className="w-4 shrink-0 text-center text-[10px] font-bold text-emerald-700">
+                <span className="w-4 shrink-0 text-center text-caption font-bold text-emerald-700">
                   {idx + 1}
                 </span>
                 <label className="flex min-w-0 flex-1 basis-[55%] cursor-pointer items-center gap-2">
@@ -672,10 +673,11 @@ export function MustDoPinnedHeader({
                 ><ArrowDown className="h-3 w-3" /></button>
               </span>
             )}
-            <span className="w-4 shrink-0 text-center text-[10px] font-bold text-share-onSurfaceVariant/50">
+            <span className="w-4 shrink-0 text-center text-caption font-bold text-share-onSurfaceVariant/50">
               {idx + 1}
             </span>
-            <label className="flex min-w-[8rem] flex-1 basis-0 cursor-pointer items-center gap-2">
+            <div className={`flex flex-1 basis-0 flex-col gap-1 ${(task.durationMinutes ?? 0) >= 30 ? 'min-w-[12rem]' : 'min-w-[8rem]'}`}>
+            <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={task.isDone}
@@ -697,6 +699,8 @@ export function MustDoPinnedHeader({
                 </span>
               )}
             </label>
+            {renderProgress(task)}
+            </div>
             <span className="flex shrink-0 items-center gap-1">
               {onSchedule && !task.isDone && (
                 <ScheduleChip scheduledAt={task.scheduledAt} onClick={() => onSchedule(task.id)} />
@@ -706,7 +710,6 @@ export function MustDoPinnedHeader({
                 onChange={minutes => onUpdate(task.id, { durationMinutes: minutes })}
               />
             </span>
-            {renderProgress(task)}
             {/* Fine pointer only (this branch never renders under a finger):
                 the Eye and Remove below are revealed on hover. Phones reach
                 both through the ⋮ action sheet. */}
