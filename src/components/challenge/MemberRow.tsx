@@ -19,6 +19,11 @@ import type { ChallengeSummary } from '../../domain/challenge'
 import { dayCompletionPercent, formatClock, formatDeepMinutes } from '../../domain/challenge'
 import { activeCommitments, keptLine, resolveDontTexts, type Commitment } from '../../domain/challengeCommitments'
 import { WarningLine } from '../ui/Notices'
+import { BlockStrip } from '../ui/BlockStrip'
+import { percentFills } from '../../domain/blockStrip'
+
+/** Blocks in the planned-time meter: each is an eighth of the day's plan. */
+const METER_BLOCKS = 8
 
 export interface MemberDayView {
   summary?: ChallengeSummary
@@ -132,26 +137,24 @@ export function MemberRow({ name, isMe, day, goals = [], donts, caption, actions
         <p className="mt-1 text-caption text-share-onSurfaceVariant">No tasks written, so this day does not count.</p>
       )}
 
-      {(percent !== null || kept) && (
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-share-onSurfaceVariant">
-          {percent !== null && (
-            <span className="inline-flex items-center gap-2">
-              <span
-                role="meter"
-                aria-label="Planned time done"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={percent}
-                className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-share-hairline"
-              >
-                <span className="block h-full rounded-full bg-share-done" style={{ width: `${percent}%` }} />
-              </span>
-              <span className="tabular-nums">{percent}% of planned time</span>
-            </span>
-          )}
-          {kept && <span>{kept}</span>}
+      {percent !== null && (
+        // The day's planned time as blocks, in the "done" colour: cyan is the
+        // one button's on this screen.
+        <p className="mt-2 flex items-center gap-2.5 text-caption text-share-onSurfaceVariant">
+          <span
+            role="meter"
+            aria-label="Planned time done"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            className="flex min-w-0 flex-1"
+          >
+            <BlockStrip fills={percentFills(percent, METER_BLOCKS)} tone="done" className="h-2 flex-1 gap-[3px]" />
+          </span>
+          <span className="shrink-0 tabular-nums">{percent}% of planned time</span>
         </p>
       )}
+      {kept && <p className="mt-1 text-caption text-share-onSurfaceVariant">{kept}</p>}
 
       {s && s.top3.length > 0 ? (
         <div className="mt-3">
