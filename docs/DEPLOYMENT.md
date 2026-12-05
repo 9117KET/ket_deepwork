@@ -196,6 +196,55 @@ site, so follow this order. Every step needs `npx convex login` first.
    Convex dashboard and their definitions removed from `convex/schema.ts`.
    Not before: the schema comment there explains why.
 
+## Shipping the voice journal
+
+The journal (`convex/journal.ts`, `journalInternal.ts`, `journalTranscribe.ts`)
+adds two tables and new functions and changes nothing that exists, so the live
+client is unaffected by the backend going first. Each step needs the owner's
+yes at the time.
+
+1. **Cloudflare.** The owner creates a Cloudflare account and keeps it on the
+   **Free plan**. That plan is the spend cap: past its daily Workers AI
+   allowance calls fail with an error and nothing is billed. Source:
+   [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/),
+   read 2026-12-05: "If you exceed any one of the above limits, further
+   operations will fail with an error". The free allocation is 10,000 Neurons
+   a day; this model costs 46.63 neurons per audio minute. Moving the account
+   to a paid plan removes that cap; do not, without deciding a new one. Create
+   an API token with **Workers AI - Read** and **Workers AI - Edit**, nothing
+   else.
+2. **Env vars, on each deployment** (dev first, prod when it ships). Set the
+   token from a file on Windows, as for the JWT keys, so it never sits in shell
+   history:
+   ```bash
+   npx convex env set CLOUDFLARE_ACCOUNT_ID "<account id>"
+   npx convex env set CLOUDFLARE_AI_TOKEN --from-file cf-token.txt
+   npx convex env set JOURNAL_EMAILS "you@example.com"
+   # the same three with --prod for production
+   ```
+   `JOURNAL_EMAILS` must hold the account's stored email exactly as it was
+   signed up (lower case, no spaces); unset means nobody. Sign up the listed
+   address on a deployment **before** putting it in `JOURNAL_EMAILS` there:
+   sign-up does not verify email, so whoever registers a listed address first
+   gets the journal.
+3. **Backend first**: `npx convex deploy`. Then the client, by merging to
+   `main`.
+4. **Check after deploy**: signed out, `/journal` shows the sign-in form; an
+   account not on the list sees no microphone button; one short recording
+   becomes text and its audio file is gone from the dashboard's Files.
+
+**Switch it off** at once, without a deploy: unset `JOURNAL_EMAILS`
+(`npx convex env remove JOURNAL_EMAILS`, with `--prod` on prod). `access`
+then answers `allowed: false` (so the microphone button disappears), every
+other journal function refuses, and no new transcription is scheduled; one already
+scheduled still runs its remaining tries (three at most per entry). To stop
+those too, unset `CLOUDFLARE_AI_TOKEN`: each try then fails without a call.
+
+**Rollback**: revert the merge on `main`. The two tables stay defined (a table
+definition is removed only after an export), and entries already saved are
+kept. Uploads never attached to an entry (the app died between the upload and
+the call) stay in storage until a sweep exists; they can be deleted by hand in the dashboard's Files.
+
 ## ⚠ Deploys are gated on a TypeScript check
 
 `convex deploy` and `convex dev` typecheck everything matched by

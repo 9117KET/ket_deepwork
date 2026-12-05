@@ -23,7 +23,7 @@ export function PrivacyPage() {
           Privacy Policy
         </h1>
         <p className="mb-10 text-sm text-share-onSurfaceVariant">
-          Last updated: October 2026 &nbsp;·&nbsp; Deepblock by KET Foundation / Kinlo Ephriam Tangiri
+          Last updated: December 2026 &nbsp;·&nbsp; Deepblock by KET Foundation / Kinlo Ephriam Tangiri
         </p>
 
         <div className="space-y-10 text-share-onSurfaceVariant [&_h2]:mb-3 [&_h2]:font-shareHeadline [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-share-onSurface [&_p]:leading-relaxed [&_ul]:mt-2 [&_ul]:space-y-1 [&_ul]:pl-5 [&_ul]:list-disc">
@@ -46,6 +46,7 @@ export function PrivacyPage() {
               <li><strong className="text-share-onSurface">Planner data</strong> — tasks, deep work sessions, sleep hours, wake/sleep times, mood entries, and habit completions you enter into the app.</li>
               <li><strong className="text-share-onSurface">Settings</strong> — habit definitions, focus block length, weekly goal, and streak history.</li>
               <li><strong className="text-share-onSurface">Challenge data</strong> — if you start or join an accountability challenge: its name and dates, the goals and don&rsquo;ts you set for yourself (your partner can read them; only you can change them, and a don&rsquo;t you remove is kept, marked as removed, so past check-ins still name it), your display name and timezone, and for each day a summary of your planner (your Top 3 titles and done state, counts of other and private tasks, deep work minutes, habits done), your lock-in and check-in times, your note and which don&rsquo;ts you reported breaking. Your challenge partner sees this summary; they never see your planner itself, and a task you mark private is counted but never shown.</li>
+              <li><strong className="text-share-onSurface">Journal entries</strong> — only if the voice journal is switched on for your account: the text of each entry, its date, time, kind and length, and a voice entry&rsquo;s audio until it has been turned into text or the entry is deleted. See section 4.</li>
               <li><strong className="text-share-onSurface">Google Calendar tokens</strong> — if you connect Google Calendar, OAuth tokens are stored server-side in our database and are never exposed to the browser. They are encrypted at rest and used only as described in "Google user data" below.</li>
             </ul>
             <p className="mt-3">
@@ -84,14 +85,32 @@ export function PrivacyPage() {
           </section>
 
           <section>
-            <h2>4. Data storage and security</h2>
+            <h2>4. Voice journal</h2>
+            <p>
+              The journal is off unless it has been switched on for your account. When it is on, you can speak or type private entries:
+            </p>
+            <ul>
+              <li><strong className="text-share-onSurface">On your device first.</strong> A recording is kept on your device, in your browser&rsquo;s storage, until it has been uploaded. If you are offline, it waits there and uploads when you are back. A recording that has not uploaded yet stays in this browser&rsquo;s storage after you sign out; it is not shown to or sent by any other account, and it uploads the next time you sign in on this device.</li>
+              <li><strong className="text-share-onSurface">Turned into text by Cloudflare.</strong> A voice entry&rsquo;s audio is uploaded to Deepblock&rsquo;s storage and sent to Cloudflare Workers AI to be turned into text. Once the text is saved, the audio is deleted from Deepblock&rsquo;s storage. Cloudflare states that it does not retain what it is sent or what it returns after processing, and does not use either to train models (
+                <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" className="text-share-primary underline" target="_blank" rel="noreferrer">
+                  Cloudflare&rsquo;s statement
+                </a>
+                ); that is their statement, which we cannot check ourselves.</li>
+              <li><strong className="text-share-onSurface">Yours to read.</strong> Entries can be read only through the account that made them. They are never shown to a challenge partner or on any admin screen.</li>
+              <li><strong className="text-share-onSurface">Not encrypted at rest.</strong> Entries are protected by access rules, not by encryption, so whoever operates the database could technically read the stored rows.</li>
+              <li><strong className="text-share-onSurface">Deleting is final.</strong> You can delete an entry at any time. Deletion is permanent and cannot be undone.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>5. Data storage and security</h2>
             <p>
               Your data is stored in a Convex database. Server-side authorization ensures each user can only access their own data. Data in transit is encrypted via TLS. Google Calendar tokens are stored server-side and never transmitted to your browser.
             </p>
           </section>
 
           <section>
-            <h2>5. Data retention</h2>
+            <h2>6. Data retention</h2>
             <p>
               Your data is retained for as long as your account exists. If you delete your account, all associated planner data, settings, and tokens are permanently deleted via cascading database rules. You may request deletion at any time by emailing{" "}
               <a href="mailto:kinlotangir1@gmail.com" className="text-share-primary underline">
@@ -101,7 +120,7 @@ export function PrivacyPage() {
           </section>
 
           <section>
-            <h2>6. Your rights (GDPR)</h2>
+            <h2>7. Your rights (GDPR)</h2>
             <p>As a user based in or accessing the service from the EU, you have the right to:</p>
             <ul>
               <li><strong className="text-share-onSurface">Access</strong> — request a copy of the data we hold about you.</li>
@@ -119,29 +138,30 @@ export function PrivacyPage() {
           </section>
 
           <section>
-            <h2>7. Cookies and local storage</h2>
+            <h2>8. Cookies and local storage</h2>
             <p>
-              Deepblock uses browser <strong className="text-share-onSurface">localStorage</strong> to cache your planner state locally so the app works offline and loads instantly. No third-party cookies or tracking scripts are used.
+              Deepblock uses browser <strong className="text-share-onSurface">localStorage</strong> to cache your planner state locally so the app works offline and loads instantly. If the voice journal is on, recordings wait in your browser&rsquo;s <strong className="text-share-onSurface">IndexedDB</strong> storage until they are uploaded (see section 4). No third-party cookies or tracking scripts are used.
             </p>
           </section>
 
           <section>
-            <h2>8. Third-party services</h2>
+            <h2>9. Third-party services</h2>
             <ul>
+              <li><strong className="text-share-onSurface">Cloudflare Workers AI</strong> — only if the voice journal is switched on for your account: it turns a voice entry&rsquo;s audio into text (see section 4). <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" className="text-share-primary underline" target="_blank" rel="noreferrer">Workers AI data usage</a>.</li>
               <li><strong className="text-share-onSurface">Convex</strong> — database, authentication, and real-time sync. <a href="https://www.convex.dev/privacy" className="text-share-primary underline" target="_blank" rel="noreferrer">Convex Privacy Policy</a>.</li>
               <li><strong className="text-share-onSurface">Google</strong> — only if you connect Google Calendar. <a href="https://policies.google.com/privacy" className="text-share-primary underline" target="_blank" rel="noreferrer">Google Privacy Policy</a>.</li>
             </ul>
           </section>
 
           <section>
-            <h2>9. Changes to this policy</h2>
+            <h2>10. Changes to this policy</h2>
             <p>
               We may update this policy as the app evolves. Material changes will be communicated via the app or by email. Continued use after changes constitutes acceptance.
             </p>
           </section>
 
           <section>
-            <h2>10. Contact</h2>
+            <h2>11. Contact</h2>
             <p>
               Questions or requests:{" "}
               <a href="mailto:kinlotangir1@gmail.com" className="text-share-primary underline">

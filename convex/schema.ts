@@ -270,4 +270,56 @@ export default defineSchema({
   })
     .index("by_challenge_user_date", ["challengeId", "userId", "date"])
     .index("by_user_date", ["userId", "date"]),
+
+  // ── Voice journal ─────────────────────────────────────────────────────────
+  // Private to the account that made each entry: every function in
+  // `convex/journal.ts` derives the caller and reads through a `userId` index.
+  // Nothing here is ever copied into `plannerDays`, `challengeDays` or an
+  // admin read. Rules and limits: `convex/_shared/journalRules.ts`.
+  journalEntries: defineTable({
+    userId: v.string(),
+    /** Made on the device; a re-send with the same id returns the same entry. */
+    clientId: v.string(),
+    /** The local ISO day the device gave. */
+    date: v.string(),
+    recordedAt: v.number(),
+    mode: v.union(
+      v.literal("capture"),
+      v.literal("slipped"),
+      v.literal("work"),
+      v.literal("goodThings"),
+      v.literal("weekly"),
+    ),
+    source: v.union(v.literal("voice"), v.literal("typed")),
+    status: v.union(v.literal("transcribing"), v.literal("ready"), v.literal("failed"), v.literal("held")),
+    heldReason: v.optional(v.union(v.literal("allowance"), v.literal("tooLarge"))),
+    /** "" until transcribed. */
+    text: v.string(),
+    durationSec: v.optional(v.number()),
+    /** The audio in transit; cleared (and the file deleted) once the transcript is saved. */
+    audioId: v.optional(v.id("_storage")),
+    /** Automatic transcription tries in the current run. */
+    attempts: v.number(),
+    cutShort: v.optional(v.boolean()),
+    updatedAt: v.number(),
+    /** The UTC day this entry's seconds were last reserved under in `journalUsage`. */
+    usageDay: v.optional(v.string()),
+    /** The seconds reserved under `usageDay`; corrected to the transcriber's length. */
+    usageSec: v.optional(v.number()),
+    /** The UTC day of the last "Try again" that sent this entry to the transcriber. */
+    manualRetryDay: v.optional(v.string()),
+    /** How many "Try again" runs were sent on `manualRetryDay`; at most `MAX_MANUAL_RETRIES_PER_DAY`. */
+    manualRetries: v.optional(v.number()),
+  })
+    .index("by_user_and_recordedAt", ["userId", "recordedAt"])
+    .index("by_user_and_clientId", ["userId", "clientId"])
+    .index("by_audioId", ["audioId"])
+    .index("by_user_and_status", ["userId", "status"]),
+
+  /** Seconds of audio sent to the transcriber, per account per UTC day: the daily allowance. */
+  journalUsage: defineTable({
+    userId: v.string(),
+    day: v.string(),
+    seconds: v.number(),
+  }).index("by_user_and_day", ["userId", "day"]),
 })
