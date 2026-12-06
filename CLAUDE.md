@@ -56,6 +56,65 @@ In the Convex dashboard (Project Settings -> Environment Variables) set:
   `docs/DEPLOYMENT.md` step 3)
 - `ADMIN_EMAILS` (comma-separated; who may read the admin list of every
   challenge; unset means nobody)
+- `JOURNAL_EMAILS` (comma-separated; who may use the voice journal; unset
+  means nobody, which is also the off switch)
+- `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_AI_TOKEN` (voice journal
+  transcription through Workers AI; see `docs/DEPLOYMENT.md`, "Shipping the
+  voice journal")
+
+## Security
+
+Every agent working in this repo reads this section before changing code, and
+runs `/secure` on any change that touches what is listed here. Values of
+secrets never appear in this file. For everything outside the voice journal
+(the whole-repo audit, its open items S4 to S18, the deploy path) see
+docs/SECURITY_BASELINE.md (the 2026-11-29 audit; not yet committed on main).
+
+### Access control matrix: voice journal
+
+| Role | Resource.action | Rule | Enforced by |
+|---|---|---|---|
+| Signed out | every `journal.*` function | deny ("Not authenticated"); `access` answers `{ allowed: false }` | `requireJournalUser` in `convex/journal.ts` |
+| Signed in, not on `JOURNAL_EMAILS` | every `journal.*` function | deny, "The journal isn't open for this account yet"; no upload URL | `requireJournalUser`, `isJournalEmail` (`convex/_shared/journalAccess.ts`, exact match) |
+| Allowed user | create, list, edit, retry, delete own entries | allow, own only | every read through `by_user_and_*` with the caller's id; `ownEntry` on every id |
+| Allowed user | another user's entry, by id or list | deny, "Not one of your entries" (same answer as a missing id) | `ownEntry` |
+| Admin (`ADMIN_EMAILS`) | journal data | deny; no admin function reads `journalEntries` | `convex/challenges.ts` has no journal read; test "nothing leaks" |
+| Challenge partner | journal data | deny; never in a summary | the journal writes no other table; same test |
+| Owner of the Convex project, in the dashboard | read rows | possible; stated on `/privacy`; encryption at rest is due before the journal opens to anyone else | not enforced (accepted 2026-12-05) |
+| Any client | `journalInternal.*`, `journalTranscribe.run` | not callable | registered `internal*`; test "internal functions" |
+
+### Secrets
+
+| Name | Used by | Lives in | Server only |
+|---|---|---|---|
+| `CLOUDFLARE_AI_TOKEN` | `convex/journalTranscribe.ts` | Convex env, per deployment | yes; never returned or logged |
+| `CLOUDFLARE_ACCOUNT_ID` | `convex/journalTranscribe.ts` | Convex env, per deployment | yes |
+| `JOURNAL_EMAILS` | `convex/_shared/journalAccess.ts` | Convex env, per deployment | yes (a list, not a secret, but never sent to the client) |
+
+### Paid calls and their caps
+
+| Call | Who may trigger it | Per-user quota | Global cap or kill switch |
+|---|---|---|---|
+| Cloudflare Workers AI, `@cf/openai/whisper-large-v3-turbo` | an allowed user, through `createVoiceEntry` or `retryTranscription` | 1,800 s of audio per UTC day (`journalUsage`), reserved in the same mutation that schedules the call (the claimed length, never less than the file's size at 16,000 B/s) and corrected to the reported length; past it the entry is held; at most 5 entries transcribing at once (`MAX_TRANSCRIBING_ENTRIES`, more are held); at most 20 held entries; 3 automatic tries per run; "Try again" sends one entry at most 3 times per UTC day (`MAX_MANUAL_RETRIES_PER_DAY`, counted in `manualRetryDay`/`manualRetries`; the 4th is refused with "This entry can't be transcribed again yet" and schedules nothing; a retry that ends held does not count) | the Cloudflare account stays on the **Free plan**, which fails past its daily allowance and never bills: that is the spend cap. Source: [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), read 2026-12-05: "If you exceed any one of the above limits, further operations will fail with an error"; the free allocation is 10,000 Neurons a day, at 46.63 neurons per audio minute for this model. Unset `JOURNAL_EMAILS` to stop new calls without a deploy; tries already scheduled still run, unless `CLOUDFLARE_AI_TOKEN` is unset too |
+
+A manual retry ("Try again") on the same UTC day the entry's seconds were
+reserved under does not reserve them again: the entry already counts them
+once, under `usageDay`. So a retry on that day sends the same audio to the
+transcriber without charging the allowance a second time. This is bounded by
+`MAX_MANUAL_RETRIES_PER_DAY` = 3 runs per entry per UTC day, each of at most 3
+tries, and it is accepted because charging every retry again would make one
+provider outage use up the day's allowance for audio that never became text,
+while the cap, the in-flight limit and the Free-plan spend cap keep the
+uncounted calls small.
+
+### Uploads
+
+An upload is attached to an entry only by a `createVoiceEntry` call that
+succeeds. The file refusals are returned and delete the file (except "That
+recording belongs to another entry", which keeps it). An upload whose
+`createVoiceEntry` call **throws** (a bad `clientId`, date, mode or
+`recordedAt`, or a caller who is signed out or not listed) is left in storage
+like any other unattached upload: slice 1 has no sweep for them.
 
 ## Architecture
 
@@ -626,6 +685,111 @@ returning, hand-over, a dropped member, the check-in reminder's deadline),
 (`convex/_shared/*.test.ts`). A
 two-account flow cannot run in e2e (guest-only seeding).
 
+### Voice journal
+
+A private journal: tap, talk, stop, and the words are saved as text. It is
+open only to the accounts in `JOURNAL_EMAILS` (the owner, for now), and every
+entry is readable, editable and deletable only by the account that made it.
+Nothing from it reaches `plannerDays`, `challengeDays`, `userSettings`, a
+partner or an admin read. Design record:
+`docs/features/2026-12-05-voice-journal.md`.
+
+**The path of a recording.** The client uploads the audio to Convex storage
+(`generateUploadUrl`), then calls `createVoiceEntry({ clientId, storageId,
+durationSec, mode, date, recordedAt, cutShort? })`. That mutation checks the
+file (`_storage` row; type `audio/*`; at most `UPLOAD_CEILING_BYTES` = 25 MB;
+not already another entry's audio) and either inserts the entry as
+`transcribing`, reserves its seconds and schedules
+`internal.journalTranscribe.run`, or inserts it `held`. The Node action base64s
+the file and posts it to Cloudflare Workers AI
+(`@cf/openai/whisper-large-v3-turbo`); `journalInternal.saveTranscript` stores
+the text, sets `ready`, corrects the allowance to the reported length and
+deletes the audio in the same transaction. The client reads everything through
+`list`, so the text appears by itself.
+
+**Rules.**
+- **Idempotent on `clientId`.** A re-send returns the first entry and deletes
+  the duplicate upload, unless that file is some entry's audio.
+- **The daily allowance** is `DAILY_ALLOWANCE_SEC` = 1,800 s of audio per
+  account per UTC day (`journalUsage`). The device's claimed length, clamped to
+  1 to 600 s and never less than the file's size at `FLOOR_BYTES_PER_SEC` =
+  16,000 B/s (128 kbps, above any real recording's rate; `reservedSeconds`),
+  is reserved when the entry is made, and again on a retry, and corrected to
+  the length the transcriber reports, so a false claim cannot stretch it. Once
+  the day's usage has reached the allowance a new recording is `held`
+  (`heldReason: "allowance"`); over `TRANSCRIBE_MAX_BYTES` = 8 MB (provisional
+  until a real iPhone file is measured) it is held as `tooLarge`. At most
+  `MAX_TRANSCRIBING_ENTRIES` = 5 of one account's entries are `transcribing`
+  at once; a new upload or a "Try again" past that is held as `allowance`
+  too. Nothing is sent for a held
+  entry and its audio is kept. At most `MAX_HELD_ENTRIES` = 20 held entries;
+  the 21st is refused. Typed entries use no allowance. Deleting an entry does
+  not give its seconds back.
+- **Failure.** A failed call (missing env var, non-200, `success: false`, a
+  thrown fetch, a 120 s timeout) goes to `markFailed`: up to `MAX_ATTEMPTS` = 3
+  tries, 30 s and then 2 min apart, then `failed`. The audio is kept.
+- **Try again** (`retryTranscription`) takes a `failed` entry, a `held` one,
+  or one `transcribing` for longer than `STALE_TRANSCRIBING_MS` = 10 min. It
+  starts a fresh run of three tries. The entry remembers the UTC day its
+  seconds were reserved under (`usageDay`, `usageSec`): a retry on that same
+  day reserves nothing again; a retry on a later day reserves them under the
+  new day (yesterday's count is not refunded). A held entry still past the
+  allowance, or still too large, stays held. One entry is sent at most
+  `MAX_MANUAL_RETRIES_PER_DAY` = 3 times per UTC day this way
+  (`manualRetryDay`, `manualRetries`); the fourth is refused with "This entry
+  can't be transcribed again yet". A retry that ends held does not count. An
+  entry whose audio file is gone cannot be retried, but can still be edited
+  and deleted.
+- **Text.** An empty transcript is saved as "Nothing was heard in this
+  recording."; a longer one is cut at `MAX_TEXT_CHARS` = 50,000. `updateText`
+  takes 1 to 50,000 characters after trimming, on a `ready`, `failed` or `held`
+  entry, never a `transcribing` one (the transcript would overwrite it).
+- **Logs** carry the entry id and an HTTP status at most: never the text, the
+  audio, the provider's response body or an env value.
+- **Refusals** carry a code: `journal` may succeed later, `journalPermanent`
+  never will for that upload. Most are thrown as `ConvexError({ code, message
+  })`: "The journal isn't open for this account yet", "Not one of your
+  entries", "This entry can't be transcribed again yet", and the field
+  sentences. The five about the file are **returned** by `createVoiceEntry`
+  as `{ refused: true, code, message }`, because a mutation that throws
+  commits nothing, so a delete before the throw would be rolled back with it:
+  a missing file and a non-audio file ("That file isn't an audio recording"),
+  a file over 25 MB ("That recording is too large to keep"), the 21st held
+  entry ("Too many recordings are waiting. Delete one or wait until
+  tomorrow.", code `journal`), all with the upload deleted; and "That
+  recording belongs to another entry", where the file is kept because it is
+  that entry's audio. Uploads never attached to an entry (the app died
+  between the upload and the call) are not swept yet.
+
+**Tables.** `journalEntries` (`userId`, `clientId`, `date` (local day),
+`recordedAt`, `mode` (`capture | slipped | work | goodThings | weekly`),
+`source` (`voice | typed`), `status` (`transcribing | ready | failed | held`),
+`heldReason?`, `text`, `durationSec?`, `audioId?`, `attempts`, `cutShort?`,
+`updatedAt`, `usageDay?`, `usageSec?`; indexes `by_user_and_recordedAt`,
+`by_user_and_clientId`, `by_audioId`, `by_user_and_status` for the held
+count) and `journalUsage` (`userId`, `day` (UTC), `seconds`; index
+`by_user_and_day`).
+
+**Functions.** Public, in `convex/journal.ts`: `access` (never throws;
+`{ allowed, secondsLeftToday }`), `list` (paginated, newest first, at most 50
+a page, each row an `EntryView`: never `userId`, `audioId` or `attempts`),
+`generateUploadUrl`, `createVoiceEntry`, `createTypedEntry`, `updateText`,
+`remove` (the entry and its audio) and `retryTranscription`. Each but `access`
+runs `requireJournalUser` first. Internal: `journalInternal.forTranscription`,
+`saveTranscript`, `markFailed` and `journalTranscribe.run`. The limits and
+pure rules live in `convex/_shared/journalRules.ts` (no Convex imports, so the
+client imports the same numbers).
+
+**Env** (Convex dashboard, per deployment): `JOURNAL_EMAILS`,
+`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AI_TOKEN`. Unsetting `JOURNAL_EMAILS`
+switches the journal off at once, without a deploy.
+
+**Tests.** `npm run test:convex` runs `convex/journal.test.ts` (every
+refusal per caller, two users, the upload checks, the allowance and its
+correction, retries and the stale case against a mocked `fetch`, `EntryView`'s
+exact keys, and that admin and challenge reads carry no journal text) and
+`convex/_shared/journalRules.test.ts` and `journalAccess.test.ts`.
+
 ### Responsive foundations
 
 Mobile-first, and "mobile" means the whole spread — 280px Fold cover screens up
@@ -705,7 +869,8 @@ Utilities live in `src/index.css` under `@layer utilities`; breakpoints in
 `/` (the planner — there is no landing page), `/review` (this week's worked
 time + habits), `/calendar`, `/calendar/callback`, `/privacy` (needed for the
 Google OAuth consent screen), `/restore`, `/challenge`, `/challenge/new`,
-`/challenge/join`, `/challenge/:id` and `/admin/challenges`.
+`/challenge/join`, `/challenge/:id`, `/admin/challenges` and `/journal` (the
+voice journal, lazy-loaded; see "Voice journal").
 `/planner`, `/planner/review` and any unknown path redirect, so old bookmarks
 still land.
 

@@ -18,6 +18,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { MaterialIcon } from "../ui/MaterialIcon";
 import { useIsAdmin } from "../../hooks/useIsAdmin";
+import { useJournalAccess } from "../../hooks/journalGate";
 import { activeNavKey } from "../../domain/navActive";
 
 export interface AppSidebarProps {
@@ -55,6 +56,14 @@ const CHALLENGE_ITEM: NavItem = {
   to: "/challenge",
 };
 
+/** Only for an account the journal is open to; the page and the server refuse everyone else anyway. */
+const JOURNAL_ITEM: NavItem = {
+  key: "journal",
+  label: "Journal",
+  icon: "mic",
+  to: "/journal",
+};
+
 /** Only for the emails in ADMIN_EMAILS; the page refuses everyone else anyway. */
 const ADMIN_ITEM: NavItem = {
   key: "admin",
@@ -74,6 +83,7 @@ function navItemClass(isActive: boolean) {
 
 export function AppSidebar({ showCalendarLink = false, trailing }: AppSidebarProps) {
   const isAdmin = useIsAdmin();
+  const journal = useJournalAccess();
   const { pathname, search } = useLocation();
   const activeKey = activeNavKey(pathname, search);
   // Challenges is always here, as it is on the phone's bar: a guest who opens
@@ -81,6 +91,7 @@ export function AppSidebar({ showCalendarLink = false, trailing }: AppSidebarPro
   const items = [
     ...NAV_ITEMS,
     CHALLENGE_ITEM,
+    ...(journal.allowed ? [JOURNAL_ITEM] : []),
     ...(showCalendarLink ? [CALENDAR_ITEM] : []),
     ...(isAdmin ? [ADMIN_ITEM] : []),
   ];

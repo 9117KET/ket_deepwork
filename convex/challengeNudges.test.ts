@@ -5,7 +5,7 @@
  * against a mocked nodemailer. Run with: npm run test:convex
  */
 import { convexTest } from 'convex-test'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import schema from './schema'
 import { api } from './_generated/api'
 import { zonedWallTimeToUtc } from './_shared/calendarTime'
@@ -45,6 +45,14 @@ async function pair(t: ReturnType<typeof convexTest>, overrides: Partial<typeof 
   await b.as.mutation(api.challenges.acceptInvite, { token, timezone: NY, displayName: 'Sam' })
   return { a, b, challengeId }
 }
+
+// Load the email action once, in real time, before any test. convex-test loads a
+// scheduled function's module on first use while fake timers are being pumped;
+// under full-suite load that first load can outlast its pump limit ("scheduled
+// function did not complete after 10000 timer pumps").
+beforeAll(async () => {
+  await modules['./email.ts']()
+})
 
 beforeEach(() => {
   process.env.GMAIL_SMTP_USER = 'sender@example.com'

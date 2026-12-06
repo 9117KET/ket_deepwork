@@ -2,8 +2,10 @@ import {
   createContext,
   useCallback,
   useContext,
+  useLayoutEffect,
   type ReactNode,
 } from "react"
+import { setSessionUserId } from "../storage/sessionUser"
 import { useConvexAuth, useQuery } from "convex/react"
 import { useAuthActions } from "@convex-dev/auth/react"
 import { ConvexError } from "convex/values"
@@ -52,6 +54,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ? { id: currentUser.id, email: currentUser.email ?? undefined }
       : null
 
+  // Readable outside React, for work that outlives a render (the journal's uploader).
+  const userId = user?.id ?? null
+  useLayoutEffect(() => {
+    setSessionUserId(userId)
+  }, [userId])
+
   const signIn = useCallback(
     async ({ email, password }: { email: string; password: string }) => {
       try {
@@ -91,13 +99,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const signOut = useCallback(async () => {
+    // Before the token goes: nothing in flight may carry on as this account.
+    setSessionUserId(null)
     try {
       await convexSignOut()
       return null
     } catch (e) {
+      // Still signed in: say so again.
+      setSessionUserId(userId)
       return e instanceof Error ? e : new Error(String(e))
     }
-  }, [convexSignOut])
+  }, [convexSignOut, userId])
 
   return (
     <AuthContext.Provider

@@ -22,4 +22,10 @@ describe('activeNavKey', () => {
     expect(activeNavKey('/calendar/callback', '?code=x')).toBe('calendar')
     expect(activeNavKey('/privacy', '')).toBeNull()
   })
+
+  it('lights Journal on /journal, whatever the query, and not on a look-alike path', () => {
+    expect(activeNavKey('/journal', '')).toBe('journal')
+    expect(activeNavKey('/journal', '?write=1')).toBe('journal')
+    expect(activeNavKey('/journalism', '')).toBeNull()
+  })
 })

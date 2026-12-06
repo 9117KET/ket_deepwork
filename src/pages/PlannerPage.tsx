@@ -13,6 +13,7 @@ import { LoginForm } from "../components/auth/LoginForm";
 import { AccountMenu } from "../components/nav/AccountMenu";
 import { AppChrome } from "../components/layout/AppChrome";
 import { useIsAdmin } from "../hooks/useIsAdmin";
+import { useJournalAccess } from "../hooks/journalGate";
 
 export function PlannerPage() {
   const { user, loading, signOut } = useAuth();
@@ -36,6 +37,7 @@ export function PlannerPage() {
 
   const isAuthenticated = Boolean(user);
   const isAdmin = useIsAdmin();
+  const journal = useJournalAccess();
   const showPlanner = isAuthenticated || guest;
 
   const userInitial = useMemo(() => {
@@ -90,6 +92,13 @@ export function PlannerPage() {
               label: "Challenges",
               onSelect: () => navigate("/challenge"),
               hidden: !isAuthenticated,
+            },
+            {
+              kind: "action",
+              key: "journal",
+              label: "Journal",
+              onSelect: () => navigate("/journal"),
+              hidden: !journal.allowed,
             },
             {
               kind: "action",

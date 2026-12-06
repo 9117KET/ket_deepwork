@@ -1,0 +1,2344 @@
+diff --git a/.env.example b/.env.example
+index 3e28b84..7b51247 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,2 +1,7 @@
+ VITE_CONVEX_URL=https://your-deployment.convex.cloud
+ 
++# Server-side, set in the Convex dashboard (Project Settings -> Environment
++# Variables) per deployment, never in this file:
++# JOURNAL_EMAILS          comma-separated accounts that may use the voice journal; unset means nobody
++# CLOUDFLARE_ACCOUNT_ID   the Cloudflare account Workers AI runs under
++# CLOUDFLARE_AI_TOKEN     API token with Workers AI Read and Edit
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 28d7e2c..3a6cc04 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -56,6 +56,55 @@ In the Convex dashboard (Project Settings -> Environment Variables) set:
+   `docs/DEPLOYMENT.md` step 3)
+ - `ADMIN_EMAILS` (comma-separated; who may read the admin list of every
+   challenge; unset means nobody)
++- `JOURNAL_EMAILS` (comma-separated; who may use the voice journal; unset
++  means nobody, which is also the off switch)
++- `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_AI_TOKEN` (voice journal
++  transcription through Workers AI; see `docs/DEPLOYMENT.md`, "Shipping the
++  voice journal")
++
++## Security
++
++Every agent working in this repo reads this section before changing code, and
++runs `/secure` on any change that touches what is listed here. Values of
++secrets never appear in this file. For everything outside the voice journal
++(the whole-repo audit, its open items S4 to S18, the deploy path) see
++docs/SECURITY_BASELINE.md (the 2026-11-29 audit; not yet committed on main).
++
++### Access control matrix: voice journal
++
++| Role | Resource.action | Rule | Enforced by |
++|---|---|---|---|
++| Signed out | every `journal.*` function | deny ("Not authenticated"); `access` answers `{ allowed: false }` | `requireJournalUser` in `convex/journal.ts` |
++| Signed in, not on `JOURNAL_EMAILS` | every `journal.*` function | deny, "The journal isn't open for this account yet"; no upload URL | `requireJournalUser`, `isJournalEmail` (`convex/_shared/journalAccess.ts`, exact match) |
++| Allowed user | create, list, edit, retry, delete own entries | allow, own only | every read through `by_user_and_*` with the caller's id; `ownEntry` on every id |
++| Allowed user | another user's entry, by id or list | deny, "Not one of your entries" (same answer as a missing id) | `ownEntry` |
++| Admin (`ADMIN_EMAILS`) | journal data | deny; no admin function reads `journalEntries` | `convex/challenges.ts` has no journal read; test "nothing leaks" |
++| Challenge partner | journal data | deny; never in a summary | the journal writes no other table; same test |
++| Owner of the Convex project, in the dashboard | read rows | possible; stated on `/privacy`; encryption at rest is due before the journal opens to anyone else | not enforced (accepted 2026-12-05) |
++| Any client | `journalInternal.*`, `journalTranscribe.run` | not callable | registered `internal*`; test "internal functions" |
++
++### Secrets
++
++| Name | Used by | Lives in | Server only |
++|---|---|---|---|
++| `CLOUDFLARE_AI_TOKEN` | `convex/journalTranscribe.ts` | Convex env, per deployment | yes; never returned or logged |
++| `CLOUDFLARE_ACCOUNT_ID` | `convex/journalTranscribe.ts` | Convex env, per deployment | yes |
++| `JOURNAL_EMAILS` | `convex/_shared/journalAccess.ts` | Convex env, per deployment | yes (a list, not a secret, but never sent to the client) |
++
++### Paid calls and their caps
++
++| Call | Who may trigger it | Per-user quota | Global cap or kill switch |
++|---|---|---|---|
++| Cloudflare Workers AI, `@cf/openai/whisper-large-v3-turbo` | an allowed user, through `createVoiceEntry` or `retryTranscription` | 1,800 s of audio per UTC day (`journalUsage`), reserved in the same mutation that schedules the call and corrected to the reported length; past it the entry is held; at most 20 held entries; 3 automatic tries per run; "Try again" sends one entry at most 3 times per UTC day (`MAX_MANUAL_RETRIES_PER_DAY`, counted in `manualRetryDay`/`manualRetries`; the 4th is refused with "This entry can't be transcribed again yet" and schedules nothing; a retry that ends held does not count) | the Cloudflare account stays on the **Free plan**, which fails past its daily allowance and never bills: that is the spend cap. Source: [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), read 2026-12-05: "If you exceed any one of the above limits, further operations will fail with an error"; the free allocation is 10,000 Neurons a day, at 46.63 neurons per audio minute for this model. Unset `JOURNAL_EMAILS` to stop new calls without a deploy; tries already scheduled still run, unless `CLOUDFLARE_AI_TOKEN` is unset too |
++
++### Uploads
++
++An upload is attached to an entry only by a `createVoiceEntry` call that
++succeeds. The file refusals are returned and delete the file (except "That
++recording belongs to another entry", which keeps it). An upload whose
++`createVoiceEntry` call **throws** (a bad `clientId`, date, mode or
++`recordedAt`, or a caller who is signed out or not listed) is left in storage
++like any other unattached upload: slice 1 has no sweep for them.
+ 
+ ## Architecture
+ 
+@@ -626,6 +675,106 @@ returning, hand-over, a dropped member, the check-in reminder's deadline),
+ (`convex/_shared/*.test.ts`). A
+ two-account flow cannot run in e2e (guest-only seeding).
+ 
++### Voice journal
++
++A private journal: tap, talk, stop, and the words are saved as text. It is
++open only to the accounts in `JOURNAL_EMAILS` (the owner, for now), and every
++entry is readable, editable and deletable only by the account that made it.
++Nothing from it reaches `plannerDays`, `challengeDays`, `userSettings`, a
++partner or an admin read. Design record:
++`docs/features/2026-12-05-voice-journal.md`.
++
++**The path of a recording.** The client uploads the audio to Convex storage
++(`generateUploadUrl`), then calls `createVoiceEntry({ clientId, storageId,
++durationSec, mode, date, recordedAt, cutShort? })`. That mutation checks the
++file (`_storage` row; type `audio/*`; at most `UPLOAD_CEILING_BYTES` = 25 MB;
++not already another entry's audio) and either inserts the entry as
++`transcribing`, reserves its seconds and schedules
++`internal.journalTranscribe.run`, or inserts it `held`. The Node action base64s
++the file and posts it to Cloudflare Workers AI
++(`@cf/openai/whisper-large-v3-turbo`); `journalInternal.saveTranscript` stores
++the text, sets `ready`, corrects the allowance to the reported length and
++deletes the audio in the same transaction. The client reads everything through
++`list`, so the text appears by itself.
++
++**Rules.**
++- **Idempotent on `clientId`.** A re-send returns the first entry and deletes
++  the duplicate upload, unless that file is some entry's audio.
++- **The daily allowance** is `DAILY_ALLOWANCE_SEC` = 1,800 s of audio per
++  account per UTC day (`journalUsage`). The device's claimed length, clamped to
++  1 to 600 s, is reserved when the entry is made and corrected to the length the
++  transcriber reports, so a false claim cannot stretch it. Once the day's usage
++  has reached the allowance a new recording is `held` (`heldReason:
++  "allowance"`); over `TRANSCRIBE_MAX_BYTES` = 8 MB (provisional until a real
++  iPhone file is measured) it is held as `tooLarge`. Nothing is sent for a held
++  entry and its audio is kept. At most `MAX_HELD_ENTRIES` = 20 held entries;
++  the 21st is refused. Typed entries use no allowance. Deleting an entry does
++  not give its seconds back.
++- **Failure.** A failed call (missing env var, non-200, `success: false`, a
++  thrown fetch, a 120 s timeout) goes to `markFailed`: up to `MAX_ATTEMPTS` = 3
++  tries, 30 s and then 2 min apart, then `failed`. The audio is kept.
++- **Try again** (`retryTranscription`) takes a `failed` entry, a `held` one,
++  or one `transcribing` for longer than `STALE_TRANSCRIBING_MS` = 10 min. It
++  starts a fresh run of three tries. The entry remembers the UTC day its
++  seconds were reserved under (`usageDay`, `usageSec`): a retry on that same
++  day reserves nothing again; a retry on a later day reserves them under the
++  new day (yesterday's count is not refunded). A held entry still past the
++  allowance, or still too large, stays held. One entry is sent at most
++  `MAX_MANUAL_RETRIES_PER_DAY` = 3 times per UTC day this way
++  (`manualRetryDay`, `manualRetries`); the fourth is refused with "This entry
++  can't be transcribed again yet". A retry that ends held does not count. An
++  entry whose audio file is gone cannot be retried, but can still be edited
++  and deleted.
++- **Text.** An empty transcript is saved as "Nothing was heard in this
++  recording."; a longer one is cut at `MAX_TEXT_CHARS` = 50,000. `updateText`
++  takes 1 to 50,000 characters after trimming, on a `ready`, `failed` or `held`
++  entry, never a `transcribing` one (the transcript would overwrite it).
++- **Logs** carry the entry id and an HTTP status at most: never the text, the
++  audio, the provider's response body or an env value.
++- **Refusals** carry a code: `journal` may succeed later, `journalPermanent`
++  never will for that upload. Most are thrown as `ConvexError({ code, message
++  })`: "The journal isn't open for this account yet", "Not one of your
++  entries", "This entry can't be transcribed again yet", and the field
++  sentences. The five about the file are **returned** by `createVoiceEntry`
++  as `{ refused: true, code, message }`, because a mutation that throws
++  commits nothing, so a delete before the throw would be rolled back with it:
++  a missing file and a non-audio file ("That file isn't an audio recording"),
++  a file over 25 MB ("That recording is too large to keep"), the 21st held
++  entry ("Too many recordings are waiting. Delete one or wait until
++  tomorrow.", code `journal`), all with the upload deleted; and "That
++  recording belongs to another entry", where the file is kept because it is
++  that entry's audio. Uploads never attached to an entry (the app died
++  between the upload and the call) are not swept yet.
++
++**Tables.** `journalEntries` (`userId`, `clientId`, `date` (local day),
++`recordedAt`, `mode` (`capture | slipped | work | goodThings | weekly`),
++`source` (`voice | typed`), `status` (`transcribing | ready | failed | held`),
++`heldReason?`, `text`, `durationSec?`, `audioId?`, `attempts`, `cutShort?`,
++`updatedAt`, `usageDay?`, `usageSec?`; indexes `by_user_and_recordedAt`,
++`by_user_and_clientId`, `by_audioId`, `by_user_and_status` for the held
++count) and `journalUsage` (`userId`, `day` (UTC), `seconds`; index
++`by_user_and_day`).
++
++**Functions.** Public, in `convex/journal.ts`: `access` (never throws;
++`{ allowed, secondsLeftToday }`), `list` (paginated, newest first, at most 50
++a page, each row an `EntryView`: never `userId`, `audioId` or `attempts`),
++`generateUploadUrl`, `createVoiceEntry`, `createTypedEntry`, `updateText`,
++`remove` (the entry and its audio) and `retryTranscription`. Each but `access`
++runs `requireJournalUser` first. Internal: `journalInternal.forTranscription`,
++`saveTranscript`, `markFailed` and `journalTranscribe.run`. The limits and
++pure rules live in `convex/_shared/journalRules.ts` (no Convex imports, so the
++client imports the same numbers).
++
++**Env** (Convex dashboard, per deployment): `JOURNAL_EMAILS`,
++`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AI_TOKEN`. Unsetting `JOURNAL_EMAILS`
++switches the journal off at once, without a deploy.
++
++**Tests.** `npm run test:convex` runs `convex/journal.test.ts` (every
++refusal per caller, two users, the upload checks, the allowance and its
++correction, retries and the stale case against a mocked `fetch`, `EntryView`'s
++exact keys, and that admin and challenge reads carry no journal text) and
++`convex/_shared/journalRules.test.ts` and `journalAccess.test.ts`.
++
+ ### Responsive foundations
+ 
+ Mobile-first, and "mobile" means the whole spread — 280px Fold cover screens up
+@@ -705,7 +854,8 @@ Utilities live in `src/index.css` under `@layer utilities`; breakpoints in
+ `/` (the planner — there is no landing page), `/review` (this week's worked
+ time + habits), `/calendar`, `/calendar/callback`, `/privacy` (needed for the
+ Google OAuth consent screen), `/restore`, `/challenge`, `/challenge/new`,
+-`/challenge/join`, `/challenge/:id` and `/admin/challenges`.
++`/challenge/join`, `/challenge/:id`, `/admin/challenges` and `/journal` (the
++voice journal, lazy-loaded; see "Voice journal").
+ `/planner`, `/planner/review` and any unknown path redirect, so old bookmarks
+ still land.
+ 
+diff --git a/convex/_generated/api.d.ts b/convex/_generated/api.d.ts
+index 23e1c91..93dd622 100644
+--- a/convex/_generated/api.d.ts
++++ b/convex/_generated/api.d.ts
+@@ -21,6 +21,8 @@ import type * as _shared_crypto from "../_shared/crypto.js";
+ import type * as _shared_emailAddress from "../_shared/emailAddress.js";
+ import type * as _shared_freeSlot from "../_shared/freeSlot.js";
+ import type * as _shared_google from "../_shared/google.js";
++import type * as _shared_journalAccess from "../_shared/journalAccess.js";
++import type * as _shared_journalRules from "../_shared/journalRules.js";
+ import type * as _shared_plannerLimits from "../_shared/plannerLimits.js";
+ import type * as _shared_signUpProfile from "../_shared/signUpProfile.js";
+ import type * as _shared_taskSync from "../_shared/taskSync.js";
+@@ -32,6 +34,9 @@ import type * as challengesInternal from "../challengesInternal.js";
+ import type * as crons from "../crons.js";
+ import type * as email from "../email.js";
+ import type * as http from "../http.js";
++import type * as journal from "../journal.js";
++import type * as journalInternal from "../journalInternal.js";
++import type * as journalTranscribe from "../journalTranscribe.js";
+ import type * as plannerDays from "../plannerDays.js";
+ import type * as reminders from "../reminders.js";
+ import type * as tasks from "../tasks.js";
+@@ -58,6 +63,8 @@ declare const fullApi: ApiFromModules<{
+   "_shared/emailAddress": typeof _shared_emailAddress;
+   "_shared/freeSlot": typeof _shared_freeSlot;
+   "_shared/google": typeof _shared_google;
++  "_shared/journalAccess": typeof _shared_journalAccess;
++  "_shared/journalRules": typeof _shared_journalRules;
+   "_shared/plannerLimits": typeof _shared_plannerLimits;
+   "_shared/signUpProfile": typeof _shared_signUpProfile;
+   "_shared/taskSync": typeof _shared_taskSync;
+@@ -69,6 +76,9 @@ declare const fullApi: ApiFromModules<{
+   crons: typeof crons;
+   email: typeof email;
+   http: typeof http;
++  journal: typeof journal;
++  journalInternal: typeof journalInternal;
++  journalTranscribe: typeof journalTranscribe;
+   plannerDays: typeof plannerDays;
+   reminders: typeof reminders;
+   tasks: typeof tasks;
+diff --git a/convex/_shared/journalAccess.test.ts b/convex/_shared/journalAccess.test.ts
+new file mode 100644
+index 0000000..7a8857d
+--- /dev/null
++++ b/convex/_shared/journalAccess.test.ts
+@@ -0,0 +1,46 @@
++/**
++ * convex/_shared/journalAccess.test.ts: who may use the journal.
++ * Run with: npm run test:convex.
++ */
++import { describe, expect, test } from 'vitest'
++import { isJournalEmail } from './journalAccess'
++
++describe('isJournalEmail', () => {
++  test('a listed address is in; list entries are trimmed and lower-cased', () => {
++    expect(isJournalEmail('kin@example.com', 'kin@example.com')).toBe(true)
++    expect(isJournalEmail('kin@example.com', ' Kin@Example.com , sam@example.com')).toBe(true)
++    expect(isJournalEmail('sam@example.com', 'kin@example.com,sam@example.com')).toBe(true)
++  })
++
++  test('the stored address must match exactly: case or a space makes another account', () => {
++    expect(isJournalEmail('Kin@example.com', 'kin@example.com')).toBe(false)
++    expect(isJournalEmail(' kin@example.com', 'kin@example.com')).toBe(false)
++    expect(isJournalEmail('kin@example.com ', 'kin@example.com')).toBe(false)
++    expect(isJournalEmail('kin@example.co', 'kin@example.com')).toBe(false)
++  })
++
++  test('unset or empty means nobody', () => {
++    expect(isJournalEmail('kin@example.com', undefined)).toBe(false)
++    expect(isJournalEmail('kin@example.com', '')).toBe(false)
++    expect(isJournalEmail('kin@example.com', ' , ,')).toBe(false)
++  })
++
++  test('no email is never in', () => {
++    expect(isJournalEmail(null, 'kin@example.com')).toBe(false)
++    expect(isJournalEmail(undefined, 'kin@example.com')).toBe(false)
++    expect(isJournalEmail('', ',')).toBe(false)
++  })
++
++  test('reads JOURNAL_EMAILS when no list is passed', () => {
++    const before = process.env.JOURNAL_EMAILS
++    try {
++      process.env.JOURNAL_EMAILS = 'kin@example.com'
++      expect(isJournalEmail('kin@example.com')).toBe(true)
++      delete process.env.JOURNAL_EMAILS
++      expect(isJournalEmail('kin@example.com')).toBe(false)
++    } finally {
++      if (before === undefined) delete process.env.JOURNAL_EMAILS
++      else process.env.JOURNAL_EMAILS = before
++    }
++  })
++})
+diff --git a/convex/_shared/journalAccess.ts b/convex/_shared/journalAccess.ts
+new file mode 100644
+index 0000000..0760de2
+--- /dev/null
++++ b/convex/_shared/journalAccess.ts
+@@ -0,0 +1,18 @@
++/**
++ * convex/_shared/journalAccess.ts: who may use the voice journal.
++ *
++ * `JOURNAL_EMAILS`: comma-separated; each entry is trimmed and lower-cased.
++ * Unset or empty means nobody. The account's stored email must equal an
++ * entry exactly: it is never trimmed or case-folded here, because sign-up was
++ * once open to any string and "Owner@x.com" or " owner@x.com" is a different
++ * account from the owner's. The same rule, for the same reason, as
++ * `isAdminEmail` in `convex/challenges.ts`.
++ */
++export function isJournalEmail(email: string | null | undefined, list: string | undefined = process.env.JOURNAL_EMAILS): boolean {
++  if (!email) return false
++  const allowed = (list ?? "")
++    .split(",")
++    .map((e) => e.trim().toLowerCase())
++    .filter((e) => e.length > 0)
++  return allowed.includes(email)
++}
+diff --git a/convex/_shared/journalRules.test.ts b/convex/_shared/journalRules.test.ts
+new file mode 100644
+index 0000000..7f9e486
+--- /dev/null
++++ b/convex/_shared/journalRules.test.ts
+@@ -0,0 +1,151 @@
++/**
++ * convex/_shared/journalRules.test.ts: the journal's pure rules.
++ * Run with: npm run test:convex (the `_shared` tests live under convex/).
++ */
++import { describe, expect, test } from 'vitest'
++import {
++  DAILY_ALLOWANCE_SEC,
++  EMPTY_TRANSCRIPT_TEXT,
++  JOURNAL_MODES,
++  MAX_ATTEMPTS,
++  MAX_CLIENT_ID,
++  MAX_ENTRY_SEC,
++  MAX_MANUAL_RETRIES_PER_DAY,
++  MAX_HELD_ENTRIES,
++  MAX_TEXT_CHARS,
++  STALE_TRANSCRIBING_MS,
++  TRANSCRIBE_MAX_BYTES,
++  UPLOAD_CEILING_BYTES,
++  bytesToBase64,
++  clampDurationSec,
++  isIsoDate,
++  isJournalMode,
++  isStaleTranscription,
++  isValidClientId,
++  reportedSeconds,
++  retryDelayMs,
++  transcriptText,
++  utcDay,
++} from './journalRules'
++
++describe('constants', () => {
++  test('match the contract', () => {
++    expect(JOURNAL_MODES).toEqual(['capture', 'slipped', 'work', 'goodThings', 'weekly'])
++    expect(MAX_ENTRY_SEC).toBe(600)
++    expect(DAILY_ALLOWANCE_SEC).toBe(1800)
++    expect(TRANSCRIBE_MAX_BYTES).toBe(8 * 1024 * 1024)
++    expect(UPLOAD_CEILING_BYTES).toBe(25 * 1024 * 1024)
++    expect(MAX_HELD_ENTRIES).toBe(20)
++    expect(MAX_ATTEMPTS).toBe(3)
++    expect(MAX_MANUAL_RETRIES_PER_DAY).toBe(3)
++    expect(STALE_TRANSCRIBING_MS).toBe(10 * 60 * 1000)
++    expect(MAX_TEXT_CHARS).toBe(50000)
++    expect(MAX_CLIENT_ID).toBe(64)
++  })
++})
++
++describe('utcDay', () => {
++  test('is the UTC calendar day, whatever the local zone', () => {
++    expect(utcDay(Date.UTC(2026, 11, 5, 0, 0, 0))).toBe('2026-12-05')
++    expect(utcDay(Date.UTC(2026, 11, 5, 23, 59, 59))).toBe('2026-12-05')
++    expect(utcDay(Date.UTC(2026, 11, 6, 0, 0, 0))).toBe('2026-12-06')
++  })
++})
++
++describe('isIsoDate', () => {
++  test('takes a real day only', () => {
++    expect(isIsoDate('2026-12-05')).toBe(true)
++    expect(isIsoDate('2028-02-29')).toBe(true)
++    expect(isIsoDate('2026-02-30')).toBe(false)
++    expect(isIsoDate('2026-13-01')).toBe(false)
++    expect(isIsoDate('2026-1-5')).toBe(false)
++    expect(isIsoDate('2026-12-05T00:00')).toBe(false)
++    expect(isIsoDate('')).toBe(false)
++  })
++})
++
++describe('isJournalMode', () => {
++  test('knows the five modes and nothing else', () => {
++    for (const m of JOURNAL_MODES) expect(isJournalMode(m)).toBe(true)
++    expect(isJournalMode('Capture')).toBe(false)
++    expect(isJournalMode('')).toBe(false)
++    expect(isJournalMode('toString')).toBe(false)
++  })
++})
++
++describe('isValidClientId', () => {
++  test('1 to 64 characters of letters, digits, dash and underscore', () => {
++    expect(isValidClientId('a')).toBe(true)
++    expect(isValidClientId('rec_2026-12-05_AbC9')).toBe(true)
++    expect(isValidClientId('x'.repeat(64))).toBe(true)
++    expect(isValidClientId('x'.repeat(65))).toBe(false)
++    expect(isValidClientId('')).toBe(false)
++    expect(isValidClientId('has space')).toBe(false)
++    expect(isValidClientId('slash/no')).toBe(false)
++    expect(isValidClientId('ünïcode')).toBe(false)
++  })
++})
++
++describe('clampDurationSec', () => {
++  test('whole seconds from 1 to 600', () => {
++    expect(clampDurationSec(0)).toBe(1)
++    expect(clampDurationSec(-50)).toBe(1)
++    expect(clampDurationSec(42.4)).toBe(42)
++    expect(clampDurationSec(600)).toBe(600)
++    expect(clampDurationSec(99999)).toBe(600)
++  })
++
++  test('a claim that is not a number reserves the longest recording', () => {
++    expect(clampDurationSec(Number.NaN)).toBe(600)
++    expect(clampDurationSec(Number.POSITIVE_INFINITY)).toBe(600)
++  })
++})
++
++describe('isStaleTranscription', () => {
++  const now = Date.UTC(2026, 11, 5, 12)
++  test('only a transcribing entry, only after ten minutes', () => {
++    expect(isStaleTranscription({ status: 'transcribing', updatedAt: now - STALE_TRANSCRIBING_MS + 1 }, now)).toBe(false)
++    expect(isStaleTranscription({ status: 'transcribing', updatedAt: now - STALE_TRANSCRIBING_MS }, now)).toBe(true)
++    expect(isStaleTranscription({ status: 'failed', updatedAt: 0 }, now)).toBe(false)
++    expect(isStaleTranscription({ status: 'ready', updatedAt: 0 }, now)).toBe(false)
++  })
++})
++
++describe('retryDelayMs', () => {
++  test('30 s after the first failure, 2 min after the second', () => {
++    expect(retryDelayMs(1)).toBe(30_000)
++    expect(retryDelayMs(2)).toBe(120_000)
++  })
++})
++
++describe('transcriptText', () => {
++  test('trims, says so when nothing was heard, and cuts at the limit', () => {
++    expect(transcriptText('  hello  ')).toBe('hello')
++    expect(transcriptText('   ')).toBe(EMPTY_TRANSCRIPT_TEXT)
++    expect(transcriptText('')).toBe(EMPTY_TRANSCRIPT_TEXT)
++    expect(transcriptText('a'.repeat(MAX_TEXT_CHARS + 10))).toHaveLength(MAX_TEXT_CHARS)
++  })
++})
++
++describe('reportedSeconds', () => {
++  test('a positive finite length, rounded; anything else is null', () => {
++    expect(reportedSeconds(600.02)).toBe(600)
++    expect(reportedSeconds(0.2)).toBe(1)
++    expect(reportedSeconds(0)).toBeNull()
++    expect(reportedSeconds(-3)).toBeNull()
++    expect(reportedSeconds(Number.NaN)).toBeNull()
++    expect(reportedSeconds('600')).toBeNull()
++    expect(reportedSeconds(undefined)).toBeNull()
++  })
++})
++
++describe('bytesToBase64', () => {
++  test('matches the standard encoding, across chunk boundaries', () => {
++    expect(bytesToBase64(new Uint8Array([]))).toBe('')
++    expect(bytesToBase64(new TextEncoder().encode('Man'))).toBe('TWFu')
++    expect(bytesToBase64(new Uint8Array([0, 255, 128]))).toBe('AP+A')
++    const big = new Uint8Array(0x8000 * 2 + 7).map((_, i) => i % 256)
++    const decoded = Uint8Array.from(atob(bytesToBase64(big)), (c) => c.charCodeAt(0))
++    expect(decoded).toEqual(big)
++  })
++})
+diff --git a/convex/_shared/journalRules.ts b/convex/_shared/journalRules.ts
+new file mode 100644
+index 0000000..996ad95
+--- /dev/null
++++ b/convex/_shared/journalRules.ts
+@@ -0,0 +1,114 @@
++/**
++ * convex/_shared/journalRules.ts: the voice journal's numbers and pure rules.
++ *
++ * No Convex imports, so the client may import it as it imports
++ * `challengeReminders`. The server functions in `convex/journal.ts` and
++ * `convex/journalInternal.ts` read every limit from here, and the client
++ * shows the same ones, so the two sides cannot drift.
++ */
++
++export const JOURNAL_MODES = ["capture", "slipped", "work", "goodThings", "weekly"] as const
++export type JournalMode = (typeof JOURNAL_MODES)[number]
++
++/** A recording stops itself here. */
++export const MAX_ENTRY_SEC = 600
++/** Audio transcribed per account per UTC day. */
++export const DAILY_ALLOWANCE_SEC = 1800
++/** Above this an entry is held (`tooLarge`). Provisional until the iPhone file is measured. */
++export const TRANSCRIBE_MAX_BYTES = 8 * 1024 * 1024
++/** Above this the upload is refused and deleted. */
++export const UPLOAD_CEILING_BYTES = 25 * 1024 * 1024
++/** Held entries per account before a new one is refused. */
++export const MAX_HELD_ENTRIES = 20
++/** Automatic transcription tries per run. */
++export const MAX_ATTEMPTS = 3
++/** "Try again" runs that may send one entry to the transcriber per UTC day. */
++export const MAX_MANUAL_RETRIES_PER_DAY = 3
++/** After this a `transcribing` entry may be retried. */
++export const STALE_TRANSCRIBING_MS = 10 * 60 * 1000
++/** Longest entry text accepted. */
++export const MAX_TEXT_CHARS = 50000
++/** Longest `clientId`. */
++export const MAX_CLIENT_ID = 64
++
++/** Refusals the client may show as is; a retry later may succeed. */
++export const JOURNAL_ERROR_CODE = "journal"
++/** Refusals no retry of the same upload can ever turn into a success. */
++export const JOURNAL_PERMANENT_CODE = "journalPermanent"
++
++/** Saved as the text when the transcriber heard nothing. */
++export const EMPTY_TRANSCRIPT_TEXT = "Nothing was heard in this recording."
++
++/** Waits before the second and third automatic tries: 30 s, then 2 min. */
++export const RETRY_DELAYS_MS = [30_000, 120_000] as const
++
++const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
++const CLIENT_ID = /^[A-Za-z0-9_-]+$/
++
++/** The UTC calendar day of an instant, as `YYYY-MM-DD`. The allowance is counted per this day. */
++export function utcDay(ms: number): string {
++  return new Date(ms).toISOString().slice(0, 10)
++}
++
++/** A real calendar day written `YYYY-MM-DD` (so `2026-02-30` is refused). */
++export function isIsoDate(value: string): boolean {
++  if (!ISO_DATE.test(value)) return false
++  const ms = Date.parse(`${value}T00:00:00Z`)
++  return Number.isFinite(ms) && utcDay(ms) === value
++}
++
++export function isJournalMode(value: string): value is JournalMode {
++  return (JOURNAL_MODES as readonly string[]).includes(value)
++}
++
++/** 1 to `MAX_CLIENT_ID` characters of `[A-Za-z0-9_-]`. */
++export function isValidClientId(value: string): boolean {
++  return value.length >= 1 && value.length <= MAX_CLIENT_ID && CLIENT_ID.test(value)
++}
++
++/**
++ * The device's claimed length, as whole seconds from 1 to `MAX_ENTRY_SEC`.
++ * A claim that is not a finite number reserves the most a recording can
++ * last: the claim is never trusted to make the allowance stretch.
++ */
++export function clampDurationSec(sec: number): number {
++  if (!Number.isFinite(sec)) return MAX_ENTRY_SEC
++  return Math.min(MAX_ENTRY_SEC, Math.max(1, Math.round(sec)))
++}
++
++/** Whether a `transcribing` entry has waited long enough to be retried by hand. */
++export function isStaleTranscription(entry: { status: string; updatedAt: number }, now: number): boolean {
++  return entry.status === "transcribing" && now - entry.updatedAt >= STALE_TRANSCRIBING_MS
++}
++
++/** The wait before try number `attempts + 1`, given `attempts` tries have failed (1 or 2). */
++export function retryDelayMs(attempts: number): number {
++  const i = Math.min(Math.max(attempts, 1), RETRY_DELAYS_MS.length) - 1
++  return RETRY_DELAYS_MS[i]
++}
++
++/** The transcript as it is stored: trimmed, never empty, at most `MAX_TEXT_CHARS`. */
++export function transcriptText(raw: string): string {
++  const text = raw.trim()
++  if (text.length === 0) return EMPTY_TRANSCRIPT_TEXT
++  return text.slice(0, MAX_TEXT_CHARS)
++}
++
++/**
++ * The length the transcriber reported, as whole seconds, or null when it is
++ * not a positive finite number (then nothing is corrected).
++ */
++export function reportedSeconds(value: unknown): number | null {
++  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null
++  return Math.max(1, Math.round(value))
++}
++
++/** Base64 of raw bytes, in chunks so a 10 MB file never builds one giant argument list. */
++export function bytesToBase64(bytes: Uint8Array): string {
++  const CHUNK = 0x8000
++  let binary = ""
++  for (let i = 0; i < bytes.length; i += CHUNK) {
++    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
++  }
++  return btoa(binary)
++}
+diff --git a/convex/journal.test.ts b/convex/journal.test.ts
+new file mode 100644
+index 0000000..463e2cd
+--- /dev/null
++++ b/convex/journal.test.ts
+@@ -0,0 +1,981 @@
++/**
++ * convex/journal.test.ts
++ *
++ * The voice journal end to end against a mocked `fetch`: who may call it,
++ * whose entries each caller reaches, the upload checks, the daily allowance,
++ * the transcription action with its retries, and that nothing from the
++ * journal leaks into a challenge or admin read. No test reaches Cloudflare:
++ * `fetch` throws unless a test stubs it.
++ * Run with: npm run test:convex
++ */
++import { convexTest } from 'convex-test'
++import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
++import { ConvexError } from 'convex/values'
++import schema from './schema'
++import { api, internal } from './_generated/api'
++import type { Id } from './_generated/dataModel'
++import * as journalModule from './journal'
++import type { CreateVoiceResult } from './journal'
++import * as journalInternalModule from './journalInternal'
++import * as journalTranscribeModule from './journalTranscribe'
++import { emptySummary } from './_shared/challengeValidators'
++import { DAILY_ALLOWANCE_SEC, MAX_HELD_ENTRIES, STALE_TRANSCRIBING_MS, TRANSCRIBE_MAX_BYTES, UPLOAD_CEILING_BYTES } from './_shared/journalRules'
++
++const modules = import.meta.glob('./**/*.*s')
++
++type T = ReturnType<typeof convexTest>
++
++const NOON = Date.UTC(2026, 11, 5, 12, 0, 0)
++const TODAY = '2026-12-05'
++const KIN = 'kin@example.com'
++const SAM = 'sam@example.com'
++const PAT = 'pat@example.com'
++const CF_URL = 'https://api.cloudflare.com/client/v4/accounts/test-account/ai/run/@cf/openai/whisper-large-v3-turbo'
++
++const NOT_OPEN = "The journal isn't open for this account yet"
++const NOT_YOURS = 'Not one of your entries'
++const NOT_AGAIN = "This entry can't be transcribed again yet"
++
++// ── fetch mock ──────────────────────────────────────────────────────────────
++
++let fetchCalls: Array<{ url: string; init?: RequestInit }>
++
++function stubTranscriber(respond: () => Response) {
++  vi.stubGlobal(
++    'fetch',
++    vi.fn(async (input: string | URL, init?: RequestInit) => {
++      fetchCalls.push({ url: String(input), init })
++      return respond()
++    }),
++  )
++}
++
++const ok = (text: string, duration?: number) => () =>
++  new Response(
++    JSON.stringify({
++      success: true,
++      errors: [],
++      messages: [],
++      result: { text, word_count: text.split(' ').length, ...(duration !== undefined ? { transcription_info: { duration } } : {}) },
++    }),
++    { status: 200, headers: { 'Content-Type': 'application/json' } },
++  )
++const serverError = () => () => new Response('{"success":false}', { status: 500 })
++
++beforeEach(() => {
++  vi.useFakeTimers({ now: NOON })
++  process.env.JOURNAL_EMAILS = `${KIN}, ${SAM}`
++  process.env.CLOUDFLARE_ACCOUNT_ID = 'test-account'
++  process.env.CLOUDFLARE_AI_TOKEN = 'test-token'
++  delete process.env.ADMIN_EMAILS
++  fetchCalls = []
++  vi.stubGlobal(
++    'fetch',
++    vi.fn(async () => {
++      throw new Error('fetch is not stubbed in this test')
++    }),
++  )
++})
++
++afterEach(() => {
++  vi.useRealTimers()
++  vi.unstubAllGlobals()
++  delete process.env.JOURNAL_EMAILS
++  delete process.env.CLOUDFLARE_ACCOUNT_ID
++  delete process.env.CLOUDFLARE_AI_TOKEN
++  delete process.env.ADMIN_EMAILS
++})
++
++// ── helpers ─────────────────────────────────────────────────────────────────
++
++async function signUp(t: T, email: string) {
++  const id = await t.run(async (ctx) => ctx.db.insert('users', { email }))
++  return { id: id as string, as: t.withIdentity({ subject: `${id}|s1` }) }
++}
++type User = Awaited<ReturnType<typeof signUp>>
++
++/**
++ * A stored file as an upload would leave it. convex-test records no content
++ * type and the real size of the blob, so both are set on the `_storage` row;
++ * that is how a 9 MB or 26 MB file is arranged without allocating it.
++ */
++async function upload(t: T, opts: { type?: string; size?: number } = {}): Promise<Id<'_storage'>> {
++  const id = await t.run(async (ctx) => ctx.storage.store(new Blob([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])])))
++  await t.run(async (ctx) => {
++    const patch: Record<string, unknown> = { contentType: opts.type ?? 'audio/webm' }
++    if (opts.size !== undefined) patch.size = opts.size
++    // `_storage` is a system table; the one-argument patch reaches it in convex-test.
++    await (ctx.db as unknown as { patch: (id: string, v: Record<string, unknown>) => Promise<void> }).patch(id, patch)
++  })
++  return id
++}
++
++async function fileExists(t: T, id: Id<'_storage'>): Promise<boolean> {
++  return (await t.run(async (ctx) => ctx.db.system.get('_storage', id))) !== null
++}
++
++async function entries(t: T) {
++  return await t.run(async (ctx) => ctx.db.query('journalEntries').collect())
++}
++
++async function usage(t: T, userId: string, day = TODAY): Promise<number> {
++  const rows = await t.run(async (ctx) => ctx.db.query('journalUsage').collect())
++  const mine = rows.filter((r) => r.userId === userId && r.day === day)
++  expect(mine.length).toBeLessThanOrEqual(1)
++  return mine[0]?.seconds ?? 0
++}
++
++function voiceArgs(storageId: Id<'_storage'>, over: Partial<{ clientId: string; durationSec: number; mode: string; cutShort: boolean }> = {}) {
++  return { clientId: 'rec-1', storageId, durationSec: 30, mode: 'capture', date: TODAY, recordedAt: NOON - 60_000, ...over }
++}
++
++/** The entry branch of a `createVoiceEntry` result; fails the test on a returned refusal. */
++function made(r: CreateVoiceResult): { entryId: Id<'journalEntries'>; status: 'transcribing' | 'held' | 'ready' | 'failed' } {
++  if ('refused' in r) throw new Error(`unexpected refusal: ${r.message}`)
++  return r
++}
++
++async function refusal(p: Promise<unknown>): Promise<{ code: string; message: string }> {
++  try {
++    await p
++  } catch (e) {
++    expect(e).toBeInstanceOf(ConvexError)
++    return (e as ConvexError<{ code: string; message: string }>).data
++  }
++  throw new Error('expected a refusal')
++}
++
++async function runScheduled(t: T) {
++  await t.finishAllScheduledFunctions(vi.runAllTimers)
++}
++
++/** A row written straight into the table, for states the public path takes time to reach. */
++async function insertEntry(t: T, userId: string, over: Record<string, unknown> = {}): Promise<Id<'journalEntries'>> {
++  return await t.run(async (ctx) =>
++    ctx.db.insert('journalEntries', {
++      userId,
++      clientId: `seed-${Math.random().toString(36).slice(2)}`,
++      date: TODAY,
++      recordedAt: NOON,
++      mode: 'capture',
++      source: 'typed',
++      status: 'ready',
++      text: 'seeded',
++      attempts: 0,
++      updatedAt: NOON,
++      ...over,
++    }),
++  )
++}
++
++/** Every public function but `access`, called by `who` against `entryId` and `storageId`. */
++function everyGatedCall(who: User['as'] | T, entryId: Id<'journalEntries'>, storageId: Id<'_storage'>) {
++  return {
++    list: () => who.query(api.journal.list, { paginationOpts: { numItems: 10, cursor: null } }),
++    generateUploadUrl: () => who.mutation(api.journal.generateUploadUrl, {}),
++    createVoiceEntry: () => who.mutation(api.journal.createVoiceEntry, voiceArgs(storageId, { clientId: 'gate' })),
++    createTypedEntry: () =>
++      who.mutation(api.journal.createTypedEntry, { clientId: 'gate-typed', text: 'hello', mode: 'capture', date: TODAY, recordedAt: NOON }),
++    updateText: () => who.mutation(api.journal.updateText, { entryId, text: 'changed' }),
++    remove: () => who.mutation(api.journal.remove, { entryId }),
++    retryTranscription: () => who.mutation(api.journal.retryTranscription, { entryId }),
++  }
++}
++
++// ── who may call ────────────────────────────────────────────────────────────
++
++describe('signed out', () => {
++  test('every function but access throws "Not authenticated" and writes nothing', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const entryId = await insertEntry(t, kin.id, { status: 'failed', source: 'voice', text: '' })
++    const storageId = await upload(t)
++    const before = JSON.stringify(await entries(t))
++
++    for (const [name, call] of Object.entries(everyGatedCall(t, entryId, storageId))) {
++      await expect(call(), name).rejects.toThrow('Not authenticated')
++    }
++    expect(await t.query(api.journal.access, {})).toEqual({ allowed: false, secondsLeftToday: 0 })
++    expect(JSON.stringify(await entries(t))).toBe(before)
++    expect(await fileExists(t, storageId)).toBe(true)
++    expect(fetchCalls).toHaveLength(0)
++  })
++})
++
++describe('signed in but not on the list', () => {
++  async function expectClosed(t: T, user: User) {
++    const owner = await signUp(t, `owner-${Math.random().toString(36).slice(2)}@example.com`)
++    const entryId = await insertEntry(t, owner.id, { status: 'failed', source: 'voice', text: '' })
++    const storageId = await upload(t)
++    const before = JSON.stringify(await entries(t))
++    for (const [name, call] of Object.entries(everyGatedCall(user.as, entryId, storageId))) {
++      const data = await refusal(call())
++      expect(data, name).toEqual({ code: 'journal', message: NOT_OPEN })
++    }
++    expect(await user.as.query(api.journal.access, {})).toEqual({ allowed: false, secondsLeftToday: 0 })
++    expect(JSON.stringify(await entries(t))).toBe(before)
++    expect(await fileExists(t, storageId)).toBe(true)
++    const usageRows = await t.run(async (ctx) => ctx.db.query('journalUsage').collect())
++    expect(usageRows).toHaveLength(0)
++  }
++
++  test('an account that is not listed is refused everywhere, gets no upload URL and writes nothing', async () => {
++    const t = convexTest(schema, modules)
++    await expectClosed(t, await signUp(t, PAT))
++  })
++
++  test('with JOURNAL_EMAILS unset, nobody is in, not even the owner', async () => {
++    const t = convexTest(schema, modules)
++    delete process.env.JOURNAL_EMAILS
++    await expectClosed(t, await signUp(t, KIN))
++  })
++
++  test('an address that differs only by case or a leading space is another account', async () => {
++    const t = convexTest(schema, modules)
++    await expectClosed(t, await signUp(t, 'Kin@example.com'))
++    await expectClosed(t, await signUp(t, ` ${KIN}`))
++  })
++
++  test('a listed account is let in and sees the whole allowance', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    expect(await kin.as.query(api.journal.access, {})).toEqual({ allowed: true, secondsLeftToday: DAILY_ALLOWANCE_SEC })
++    expect(typeof (await kin.as.mutation(api.journal.generateUploadUrl, {}))).toBe('string')
++  })
++})
++
++describe('two listed users', () => {
++  test("B cannot edit, retry or delete A's entry, and B's list holds none of A's", async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const sam = await signUp(t, SAM)
++    const audio = await upload(t)
++    const kinEntry = await insertEntry(t, kin.id, { status: 'failed', source: 'voice', text: 'Kin private words', audioId: audio })
++    await sam.as.mutation(api.journal.createTypedEntry, { clientId: 'sam-1', text: 'Sam words', mode: 'work', date: TODAY, recordedAt: NOON })
++    const before = await t.run(async (ctx) => ctx.db.get(kinEntry))
++
++    for (const call of [
++      () => sam.as.mutation(api.journal.updateText, { entryId: kinEntry, text: 'overwritten' }),
++      () => sam.as.mutation(api.journal.retryTranscription, { entryId: kinEntry }),
++      () => sam.as.mutation(api.journal.remove, { entryId: kinEntry }),
++    ]) {
++      expect(await refusal(call())).toEqual({ code: 'journal', message: NOT_YOURS })
++    }
++    expect(await t.run(async (ctx) => ctx.db.get(kinEntry))).toEqual(before)
++    expect(await fileExists(t, audio)).toBe(true)
++    expect(fetchCalls).toHaveLength(0)
++
++    const samList = await sam.as.query(api.journal.list, { paginationOpts: { numItems: 50, cursor: null } })
++    expect(samList.page.map((e) => e.text)).toEqual(['Sam words'])
++    expect(JSON.stringify(samList)).not.toContain('Kin private words')
++    const kinList = await kin.as.query(api.journal.list, { paginationOpts: { numItems: 50, cursor: null } })
++    expect(kinList.page.map((e) => e._id)).toEqual([kinEntry])
++  })
++
++  test('an id that no longer exists gets the same answer as someone else\'s', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const gone = await insertEntry(t, kin.id)
++    await t.run(async (ctx) => ctx.db.delete(gone))
++    expect(await refusal(kin.as.mutation(api.journal.remove, { entryId: gone }))).toEqual({ code: 'journal', message: NOT_YOURS })
++  })
++})
++
++// ── the voice path ──────────────────────────────────────────────────────────
++
++describe('createVoiceEntry and the transcriber', () => {
++  test('happy path: transcribing, then ready with the text, the audio gone, one well-formed call', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    stubTranscriber(ok('  I walked and thought about the plan.  ', 31.5))
++    const audio = await upload(t)
++    const bytes = Uint8Array.from(
++      await t.run(async (ctx) => Array.from(new Uint8Array(await (await ctx.storage.get(audio))!.arrayBuffer()))),
++    )
++
++    const created = made(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(audio, { cutShort: true })))
++    expect(created.status).toBe('transcribing')
++    expect(await usage(t, kin.id)).toBe(30)
++
++    await runScheduled(t)
++
++    const { page } = await kin.as.query(api.journal.list, { paginationOpts: { numItems: 10, cursor: null } })
++    expect(page).toHaveLength(1)
++    expect(page[0]).toMatchObject({
++      _id: created.entryId,
++      status: 'ready',
++      text: 'I walked and thought about the plan.',
++      hasAudio: false,
++      source: 'voice',
++      cutShort: true,
++      durationSec: 32,
++    })
++    expect(await fileExists(t, audio)).toBe(false)
++    // Usage is corrected from the claimed 30 s to the reported 32 s.
++    expect(await usage(t, kin.id)).toBe(32)
++
++    expect(fetchCalls).toHaveLength(1)
++    const call = fetchCalls[0]!
++    expect(call.url).toBe(CF_URL)
++    expect(call.init?.method).toBe('POST')
++    expect((call.init?.headers as Record<string, string>).Authorization).toBe('Bearer test-token')
++    const body = JSON.parse(String(call.init?.body)) as { audio: string }
++    expect(Object.keys(body)).toEqual(['audio'])
++    expect(body.audio).toMatch(/^[A-Za-z0-9+/]+=*$/)
++    expect(Uint8Array.from(atob(body.audio), (c) => c.charCodeAt(0))).toEqual(bytes)
++  })
++
++  test('an empty transcript is saved as ready with the sentence for silence', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    stubTranscriber(ok('   ', 4))
++    await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(await upload(t)))
++    await runScheduled(t)
++    const [entry] = await entries(t)
++    expect(entry).toMatchObject({ status: 'ready', text: 'Nothing was heard in this recording.' })
++  })
++
++  test('the same clientId twice makes one entry and one transcription call; the duplicate upload is deleted', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    stubTranscriber(ok('once', 10))
++    const first = await upload(t)
++    const second = await upload(t)
++    const a = made(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(first)))
++    const b = made(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(second)))
++    expect(b.entryId).toBe(a.entryId)
++    expect(await fileExists(t, second)).toBe(false)
++    await runScheduled(t)
++    // A re-send after the transcript landed returns the ready entry and does not throw.
++    const third = await upload(t)
++    expect(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(third))).toEqual({ entryId: a.entryId, status: 'ready' })
++    expect(await fileExists(t, third)).toBe(false)
++    // A re-send of the original (already deleted) file id is answered, not thrown.
++    expect(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(first))).toEqual({ entryId: a.entryId, status: 'ready' })
++    expect(await entries(t)).toHaveLength(1)
++    expect(fetchCalls).toHaveLength(1)
++  })
++
++  test("a re-send carrying another entry's file id never deletes that entry's audio", async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const heldAudio = await upload(t)
++    await insertEntry(t, kin.id, { status: 'held', heldReason: 'allowance', source: 'voice', text: '', audioId: heldAudio })
++    await insertEntry(t, kin.id, { clientId: 'rec-1', status: 'ready', source: 'voice', text: 'done' })
++    await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(heldAudio))
++    expect(await fileExists(t, heldAudio)).toBe(true)
++  })
++
++  test('a claimed length of 1 s with a reported length of 600 s leaves 600 s used', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    stubTranscriber(ok('long walk', 600.02))
++    await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(await upload(t), { durationSec: 1 }))
++    expect(await usage(t, kin.id)).toBe(1)
++    await runScheduled(t)
++    expect(await usage(t, kin.id)).toBe(600)
++    expect(await kin.as.query(api.journal.access, {})).toEqual({ allowed: true, secondsLeftToday: DAILY_ALLOWANCE_SEC - 600 })
++  })
++
++  test('past the allowance the entry is held, nothing is sent, the audio is kept; the 21st held entry is refused', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    await t.run(async (ctx) => ctx.db.insert('journalUsage', { userId: kin.id, day: TODAY, seconds: DAILY_ALLOWANCE_SEC }))
++    const audio = await upload(t)
++    const held = made(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(audio)))
++    expect(held.status).toBe('held')
++    await runScheduled(t)
++    const [entry] = await entries(t)
++    expect(entry).toMatchObject({ status: 'held', heldReason: 'allowance' })
++    expect(await fileExists(t, audio)).toBe(true)
++    expect(fetchCalls).toHaveLength(0)
++    expect(await usage(t, kin.id)).toBe(DAILY_ALLOWANCE_SEC)
++    expect(await kin.as.query(api.journal.access, {})).toEqual({ allowed: true, secondsLeftToday: 0 })
++
++    for (let i = 1; i < MAX_HELD_ENTRIES; i++) {
++      await insertEntry(t, kin.id, { status: 'held', heldReason: 'allowance', source: 'voice', text: '' })
++    }
++    const twentyFirst = await upload(t)
++    expect(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(twentyFirst, { clientId: 'rec-21' }))).toEqual({
++      refused: true,
++      code: 'journal',
++      message: 'Too many recordings are waiting. Delete one or wait until tomorrow.',
++    })
++    expect(await entries(t)).toHaveLength(MAX_HELD_ENTRIES)
++    expect(fetchCalls).toHaveLength(0)
++  })
++
++  // Returned, not thrown (contract Amendment 1), so the delete commits.
++  test('the 21st held upload is refused and its file is deleted', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    await t.run(async (ctx) => ctx.db.insert('journalUsage', { userId: kin.id, day: TODAY, seconds: DAILY_ALLOWANCE_SEC }))
++    for (let i = 0; i < MAX_HELD_ENTRIES; i++) {
++      await insertEntry(t, kin.id, { status: 'held', heldReason: 'allowance', source: 'voice', text: '' })
++    }
++    const extra = await upload(t)
++    const result = await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(extra, { clientId: 'rec-21' }))
++    expect(result).toMatchObject({ refused: true, code: 'journal' })
++    expect(await fileExists(t, extra)).toBe(false)
++    expect(await entries(t)).toHaveLength(MAX_HELD_ENTRIES)
++  })
++
++  test('a 600 s recording arriving with 60 s left today is transcribed whole, not held', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    await t.run(async (ctx) => ctx.db.insert('journalUsage', { userId: kin.id, day: TODAY, seconds: DAILY_ALLOWANCE_SEC - 60 }))
++    stubTranscriber(ok('a long walk', 600))
++    const created = made(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(await upload(t), { durationSec: 600 })))
++    expect(created).toMatchObject({ status: 'transcribing' })
++    await runScheduled(t)
++    expect((await entries(t))[0]).toMatchObject({ status: 'ready', text: 'a long walk' })
++    expect(fetchCalls).toHaveLength(1)
++    expect(await usage(t, kin.id)).toBe(DAILY_ALLOWANCE_SEC - 60 + 600)
++    expect(await kin.as.query(api.journal.access, {})).toEqual({ allowed: true, secondsLeftToday: 0 })
++  })
++
++  test('a file over the transcription limit and under the ceiling is held as tooLarge', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const audio = await upload(t, { size: TRANSCRIBE_MAX_BYTES + 1 })
++    expect(made(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(audio))).status).toBe('held')
++    await runScheduled(t)
++    const [entry] = await entries(t)
++    expect(entry).toMatchObject({ status: 'held', heldReason: 'tooLarge', audioId: audio })
++    expect(await fileExists(t, audio)).toBe(true)
++    expect(await usage(t, kin.id)).toBe(0)
++    expect(fetchCalls).toHaveLength(0)
++  })
++
++  test('a non-audio file, a missing file and a file over the ceiling are refused for good, with no entry', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const text = await upload(t, { type: 'text/plain' })
++    expect(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(text))).toEqual({
++      refused: true,
++      code: 'journalPermanent',
++      message: "That file isn't an audio recording",
++    })
++    const untyped = await upload(t, { type: '' })
++    expect(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(untyped))).toMatchObject({ refused: true, code: 'journalPermanent' })
++    const gone = await upload(t)
++    await t.run(async (ctx) => ctx.storage.delete(gone))
++    expect(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(gone))).toEqual({
++      refused: true,
++      code: 'journalPermanent',
++      message: "That file isn't an audio recording",
++    })
++    const huge = await upload(t, { size: UPLOAD_CEILING_BYTES + 1 })
++    expect(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(huge))).toEqual({
++      refused: true,
++      code: 'journalPermanent',
++      message: 'That recording is too large to keep',
++    })
++    expect(await entries(t)).toHaveLength(0)
++    expect(await usage(t, kin.id)).toBe(0)
++    expect(fetchCalls).toHaveLength(0)
++  })
++
++  // Returned, not thrown (contract Amendment 1), so the delete commits.
++  test('a non-audio upload is deleted when refused', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const text = await upload(t, { type: 'text/plain' })
++    const untyped = await upload(t, { type: '' })
++    expect(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(text))).toMatchObject({ refused: true })
++    expect(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(untyped))).toMatchObject({ refused: true })
++    expect(await fileExists(t, text)).toBe(false)
++    expect(await fileExists(t, untyped)).toBe(false)
++  })
++
++  test('an upload over the ceiling is deleted when refused', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const huge = await upload(t, { size: UPLOAD_CEILING_BYTES + 1 })
++    expect(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(huge))).toMatchObject({ refused: true, code: 'journalPermanent' })
++    expect(await fileExists(t, huge)).toBe(false)
++  })
++
++  test('a file another entry holds is refused for good, and the file still exists', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const sam = await signUp(t, SAM)
++    const audio = await upload(t)
++    await insertEntry(t, kin.id, { status: 'held', heldReason: 'allowance', source: 'voice', text: '', audioId: audio })
++    expect(await sam.as.mutation(api.journal.createVoiceEntry, voiceArgs(audio, { clientId: 'sam-1' }))).toEqual({
++      refused: true,
++      code: 'journalPermanent',
++      message: 'That recording belongs to another entry',
++    })
++    expect(await fileExists(t, audio)).toBe(true)
++    expect(await entries(t)).toHaveLength(1)
++  })
++
++  test('bad fields are refused with a sentence and write nothing', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const audio = await upload(t)
++    const cases: Array<[Record<string, unknown>, string]> = [
++      [{ clientId: '' }, "That entry's id isn't valid"],
++      [{ clientId: 'x'.repeat(65) }, "That entry's id isn't valid"],
++      [{ clientId: 'bad id' }, "That entry's id isn't valid"],
++      [{ date: '2026-02-30' }, "That date isn't a valid day"],
++      [{ mode: 'rant' }, "That journal mode doesn't exist"],
++      [{ recordedAt: NOON + 25 * 60 * 60 * 1000 }, "That recording time isn't valid"],
++      [{ recordedAt: Number.NaN }, "That recording time isn't valid"],
++    ]
++    for (const [over, message] of cases) {
++      const data = await refusal(kin.as.mutation(api.journal.createVoiceEntry, { ...voiceArgs(audio), ...over }))
++      expect(data, JSON.stringify(over)).toEqual({ code: 'journal', message })
++    }
++    expect(await entries(t)).toHaveLength(0)
++    expect(await fileExists(t, audio)).toBe(true)
++  })
++})
++
++describe('provider failure and retry', () => {
++  test('a 500 three times leaves the entry failed with the audio; Try again then succeeds', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    stubTranscriber(serverError())
++    const audio = await upload(t)
++    const { entryId } = made(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(audio)))
++    await runScheduled(t)
++
++    let [entry] = await entries(t)
++    expect(entry).toMatchObject({ status: 'failed', attempts: 3, audioId: audio })
++    expect(await fileExists(t, audio)).toBe(true)
++    expect(fetchCalls).toHaveLength(3)
++    // Reserved once, never refunded or doubled by the retries.
++    expect(await usage(t, kin.id)).toBe(30)
++
++    stubTranscriber(ok('second time lucky', 30))
++    expect(await kin.as.mutation(api.journal.retryTranscription, { entryId })).toEqual({ status: 'transcribing' })
++    expect(await usage(t, kin.id)).toBe(30)
++    await runScheduled(t)
++    ;[entry] = await entries(t)
++    expect(entry).toMatchObject({ status: 'ready', text: 'second time lucky' })
++    expect(entry!.audioId).toBeUndefined()
++    expect(await fileExists(t, audio)).toBe(false)
++  })
++
++  test('the tries wait 30 s and then 2 min', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    stubTranscriber(serverError())
++    await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(await upload(t)))
++    vi.advanceTimersByTime(1)
++    await t.finishInProgressScheduledFunctions()
++    expect(fetchCalls).toHaveLength(1)
++    vi.advanceTimersByTime(29_000)
++    await t.finishInProgressScheduledFunctions()
++    expect(fetchCalls).toHaveLength(1)
++    vi.advanceTimersByTime(1_000)
++    await t.finishInProgressScheduledFunctions()
++    expect(fetchCalls).toHaveLength(2)
++    vi.advanceTimersByTime(119_000)
++    await t.finishInProgressScheduledFunctions()
++    expect(fetchCalls).toHaveLength(2)
++    vi.advanceTimersByTime(1_000)
++    await t.finishInProgressScheduledFunctions()
++    expect(fetchCalls).toHaveLength(3)
++    const [entry] = await entries(t)
++    expect(entry).toMatchObject({ status: 'failed', attempts: 3 })
++  })
++
++  test('a thrown fetch and a success:false body fail the same way', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    stubTranscriber(() => new Response(JSON.stringify({ success: false, errors: [{ message: 'nope' }] }), { status: 200 }))
++    await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(await upload(t)))
++    await runScheduled(t)
++    expect((await entries(t))[0]).toMatchObject({ status: 'failed', attempts: 3 })
++    expect(fetchCalls).toHaveLength(3)
++
++    vi.stubGlobal(
++      'fetch',
++      vi.fn(async () => {
++        throw new TypeError('network down')
++      }),
++    )
++    await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(await upload(t), { clientId: 'rec-2' }))
++    await runScheduled(t)
++    const second = (await entries(t)).find((e) => e.clientId === 'rec-2')
++    expect(second).toMatchObject({ status: 'failed', attempts: 3 })
++  })
++
++  test('a missing CLOUDFLARE_AI_TOKEN fails the same way without calling fetch', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    delete process.env.CLOUDFLARE_AI_TOKEN
++    stubTranscriber(ok('never', 1))
++    const audio = await upload(t)
++    await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(audio))
++    await runScheduled(t)
++    expect((await entries(t))[0]).toMatchObject({ status: 'failed', attempts: 3, audioId: audio })
++    expect(fetchCalls).toHaveLength(0)
++    expect(await fileExists(t, audio)).toBe(true)
++  })
++
++  test('a stale transcribing entry: refused before ten minutes, accepted after, not reserved twice', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const audio = await upload(t)
++    const entryId = await insertEntry(t, kin.id, {
++      status: 'transcribing',
++      source: 'voice',
++      text: '',
++      audioId: audio,
++      durationSec: 40,
++      usageDay: TODAY,
++      usageSec: 40,
++      updatedAt: NOON,
++    })
++    await t.run(async (ctx) => ctx.db.insert('journalUsage', { userId: kin.id, day: TODAY, seconds: 40 }))
++
++    vi.setSystemTime(NOON + STALE_TRANSCRIBING_MS - 1)
++    expect(await refusal(kin.as.mutation(api.journal.retryTranscription, { entryId }))).toEqual({ code: 'journal', message: NOT_AGAIN })
++
++    vi.setSystemTime(NOON + STALE_TRANSCRIBING_MS)
++    stubTranscriber(ok('late but here', 40))
++    expect(await kin.as.mutation(api.journal.retryTranscription, { entryId })).toEqual({ status: 'transcribing' })
++    expect(await usage(t, kin.id)).toBe(40)
++    await runScheduled(t)
++    expect((await entries(t))[0]).toMatchObject({ status: 'ready', text: 'late but here' })
++  })
++
++  test('a ready or typed entry is never transcribed again', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const entryId = await insertEntry(t, kin.id)
++    expect(await refusal(kin.as.mutation(api.journal.retryTranscription, { entryId }))).toEqual({ code: 'journal', message: NOT_AGAIN })
++  })
++
++  test('a held entry stays held while still past the allowance, and goes once the day turns', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    await t.run(async (ctx) => ctx.db.insert('journalUsage', { userId: kin.id, day: TODAY, seconds: DAILY_ALLOWANCE_SEC }))
++    const { entryId } = made(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(await upload(t), { durationSec: 90 })))
++    expect(await kin.as.mutation(api.journal.retryTranscription, { entryId })).toEqual({ status: 'held' })
++    expect(fetchCalls).toHaveLength(0)
++
++    vi.setSystemTime(Date.UTC(2026, 11, 6, 8, 0, 0))
++    stubTranscriber(ok('tomorrow came', 90))
++    expect(await kin.as.mutation(api.journal.retryTranscription, { entryId })).toEqual({ status: 'transcribing' })
++    expect(await usage(t, kin.id, '2026-12-06')).toBe(90)
++    await runScheduled(t)
++    expect((await entries(t))[0]).toMatchObject({ status: 'ready', text: 'tomorrow came' })
++    expect((await entries(t))[0]!.heldReason).toBeUndefined()
++  })
++
++  test('a failed entry from yesterday reserves again today; one from today does not', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const yesterdayAudio = await upload(t)
++    const old = await insertEntry(t, kin.id, {
++      status: 'failed', source: 'voice', text: '', audioId: yesterdayAudio, durationSec: 50, usageDay: '2026-12-04', usageSec: 50, attempts: 3,
++    })
++    stubTranscriber(ok('ok', 50))
++    await kin.as.mutation(api.journal.retryTranscription, { entryId: old })
++    expect(await usage(t, kin.id)).toBe(50)
++    const entry = await t.run(async (ctx) => ctx.db.get(old))
++    expect(entry).toMatchObject({ usageDay: TODAY, usageSec: 50, attempts: 0 })
++  })
++})
++
++// ── edit, delete, typed ─────────────────────────────────────────────────────
++
++describe('edit and delete', () => {
++  test('remove deletes the entry and its audio', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const audio = await upload(t)
++    const entryId = await insertEntry(t, kin.id, { status: 'failed', source: 'voice', text: '', audioId: audio })
++    expect(await kin.as.mutation(api.journal.remove, { entryId })).toBeNull()
++    expect(await entries(t)).toHaveLength(0)
++    expect(await fileExists(t, audio)).toBe(false)
++  })
++
++  test('remove of a transcribing entry also stops its late transcript from landing', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    stubTranscriber(ok('too late', 30))
++    const audio = await upload(t)
++    const { entryId } = made(await kin.as.mutation(api.journal.createVoiceEntry, voiceArgs(audio)))
++    await kin.as.mutation(api.journal.remove, { entryId })
++    await runScheduled(t)
++    expect(await entries(t)).toHaveLength(0)
++    expect(await fileExists(t, audio)).toBe(false)
++    expect(fetchCalls).toHaveLength(0)
++  })
++
++  test('updateText changes a ready entry and refuses empty text and a transcribing entry', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const ready = await insertEntry(t, kin.id, { text: 'first draft' })
++    vi.setSystemTime(NOON + 5_000)
++    expect(await kin.as.mutation(api.journal.updateText, { entryId: ready, text: '  second draft  ' })).toBeNull()
++    expect(await t.run(async (ctx) => ctx.db.get(ready))).toMatchObject({ text: 'second draft', updatedAt: NOON + 5_000 })
++
++    expect(await refusal(kin.as.mutation(api.journal.updateText, { entryId: ready, text: '   ' }))).toEqual({
++      code: 'journal',
++      message: 'Write something before saving',
++    })
++    expect((await refusal(kin.as.mutation(api.journal.updateText, { entryId: ready, text: 'x'.repeat(50001) }))).code).toBe('journal')
++
++    const busy = await insertEntry(t, kin.id, { status: 'transcribing', source: 'voice', text: '' })
++    expect(await refusal(kin.as.mutation(api.journal.updateText, { entryId: busy, text: 'mine' }))).toEqual({
++      code: 'journal',
++      message: 'This entry is still being transcribed. Edit it once the text is in.',
++    })
++    expect(await t.run(async (ctx) => ctx.db.get(busy))).toMatchObject({ text: '' })
++  })
++
++  test('failed and held entries are editable', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    for (const status of ['failed', 'held'] as const) {
++      const id = await insertEntry(t, kin.id, { status, source: 'voice', text: '' })
++      await kin.as.mutation(api.journal.updateText, { entryId: id, text: `typed for ${status}` })
++      expect(await t.run(async (ctx) => ctx.db.get(id))).toMatchObject({ text: `typed for ${status}`, status })
++    }
++  })
++})
++
++describe('typed entries', () => {
++  test('ready at once, idempotent on clientId, and use no allowance', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const args = { clientId: 'typed-1', text: '  Three good things.  ', mode: 'goodThings', date: TODAY, recordedAt: NOON }
++    const a = await kin.as.mutation(api.journal.createTypedEntry, args)
++    const b = await kin.as.mutation(api.journal.createTypedEntry, { ...args, text: 'different' })
++    expect(b.entryId).toBe(a.entryId)
++    const all = await entries(t)
++    expect(all).toHaveLength(1)
++    expect(all[0]).toMatchObject({ status: 'ready', source: 'typed', text: 'Three good things.', mode: 'goodThings' })
++    expect(await usage(t, kin.id)).toBe(0)
++    expect(await kin.as.query(api.journal.access, {})).toEqual({ allowed: true, secondsLeftToday: DAILY_ALLOWANCE_SEC })
++    expect(fetchCalls).toHaveLength(0)
++    expect(await refusal(kin.as.mutation(api.journal.createTypedEntry, { ...args, clientId: 'typed-2', text: '' }))).toEqual({
++      code: 'journal',
++      message: 'Write something before saving',
++    })
++  })
++})
++
++// ── what leaves the server ──────────────────────────────────────────────────
++
++describe('EntryView', () => {
++  test('carries exactly the contract fields; never userId, audioId or attempts', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const audio = await upload(t)
++    await insertEntry(t, kin.id, {
++      status: 'held', heldReason: 'tooLarge', source: 'voice', text: '', audioId: audio, durationSec: 12, cutShort: true,
++      attempts: 2, usageDay: TODAY, usageSec: 12,
++    })
++    await insertEntry(t, kin.id, { recordedAt: NOON - 1 })
++    const { page } = await kin.as.query(api.journal.list, { paginationOpts: { numItems: 10, cursor: null } })
++    expect(Object.keys(page[0]!).sort()).toEqual(
++      ['_id', 'clientId', 'cutShort', 'date', 'durationSec', 'hasAudio', 'heldReason', 'mode', 'recordedAt', 'source', 'status', 'text', 'updatedAt'].sort(),
++    )
++    expect(page[0]!.hasAudio).toBe(true)
++    expect(Object.keys(page[1]!).sort()).toEqual(
++      ['_id', 'clientId', 'date', 'hasAudio', 'mode', 'recordedAt', 'source', 'status', 'text', 'updatedAt'].sort(),
++    )
++    for (const e of page) {
++      for (const hidden of ['userId', 'audioId', 'attempts', 'usageDay', 'usageSec', 'manualRetryDay', 'manualRetries', '_creationTime']) {
++        expect(e).not.toHaveProperty(hidden)
++      }
++    }
++    expect(JSON.stringify(page)).not.toContain(kin.id)
++  })
++
++  test('list is newest first by recordedAt and never pages more than 50', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    for (let i = 0; i < 55; i++) await insertEntry(t, kin.id, { recordedAt: NOON - i * 1000, text: `e${i}` })
++    const first = await kin.as.query(api.journal.list, { paginationOpts: { numItems: 500, cursor: null } })
++    expect(first.page).toHaveLength(50)
++    expect(first.page[0]!.text).toBe('e0')
++    expect(first.page[49]!.text).toBe('e49')
++    expect(first.isDone).toBe(false)
++    const second = await kin.as.query(api.journal.list, { paginationOpts: { numItems: 50, cursor: first.continueCursor } })
++    expect(second.page.map((e) => e.text)).toEqual(['e50', 'e51', 'e52', 'e53', 'e54'])
++  })
++})
++
++describe('nothing leaks', () => {
++  test('admin and challenge reads carry no journal text or field', async () => {
++    const t = convexTest(schema, modules)
++    process.env.ADMIN_EMAILS = KIN
++    const kin = await signUp(t, KIN)
++    const SECRET = 'Zebra-umbrella confession 4471'
++    await kin.as.mutation(api.journal.createTypedEntry, { clientId: 'leak-1', text: SECRET, mode: 'slipped', date: TODAY, recordedAt: NOON })
++    await insertEntry(t, kin.id, { text: `${SECRET} again` })
++
++    const { challengeId } = await kin.as.mutation(api.challenges.createChallenge, {
++      name: 'December', startDate: '2026-12-01', endDate: '2026-12-31', goals: [], donts: [],
++      planDeadline: '10:00', checkinDeadline: '23:59', timezone: 'Europe/Berlin', displayName: 'Kin',
++    })
++    await kin.as.mutation(api.challenges.syncDaySummary, { date: TODAY, summary: emptySummary(), timezone: 'Europe/Berlin' })
++
++    const admin = await kin.as.query(api.challenges.adminListChallenges, {})
++    const cards = await kin.as.query(api.challenges.dayCards, { challengeId, myDate: TODAY, partnerDate: TODAY })
++    const today = await kin.as.query(api.challenges.todayCards, { myDate: TODAY, cards: [{ challengeId, partnerDate: TODAY }] })
++    for (const result of [admin, cards, today]) {
++      const s = JSON.stringify(result)
++      expect(s).not.toContain('Zebra-umbrella')
++      expect(s.toLowerCase()).not.toContain('journal')
++    }
++    expect(admin.length).toBeGreaterThan(0)
++    expect(cards).not.toBeNull()
++  })
++
++  test('no journal module writes planner, challenge or settings tables', () => {
++    const sources = import.meta.glob('./journal*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
++    const files = Object.keys(sources).filter((f) => !f.endsWith('.test.ts'))
++    expect(files.sort()).toEqual(['./journal.ts', './journalInternal.ts', './journalTranscribe.ts'])
++    for (const f of files) {
++      for (const table of ['plannerDays', 'challengeDays', 'userSettings']) {
++        expect(sources[f], `${f} mentions ${table}`).not.toContain(table)
++      }
++    }
++  })
++
++  test('journal modules log no text: no console.log, and console.error carries only fixed strings, ids and a status', () => {
++    const sources = import.meta.glob('./journal*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
++    for (const [f, src] of Object.entries(sources)) {
++      if (f.endsWith('.test.ts')) continue
++      expect(src, f).not.toMatch(/console\.(log|info|warn|debug)\(/)
++      for (const m of src.matchAll(/console\.error\(([^)]*)\)/g)) {
++        const args = m[1]!.split(',').map((a) => a.trim())
++        for (const a of args) {
++          expect(/^"[^"]*"$/.test(a) || a === 'entryId' || a === 'response.status', `${f}: ${a}`).toBe(true)
++        }
++      }
++    }
++  })
++})
++
++describe('round 3: retry cap, overlapping runs, missing audio', () => {
++  async function failedEntry(t: T, userId: string) {
++    const audio = await upload(t)
++    const entryId = await insertEntry(t, userId, {
++      status: 'failed', source: 'voice', text: '', audioId: audio, durationSec: 20, usageDay: TODAY, usageSec: 20, attempts: 3,
++    })
++    await t.run(async (ctx) => ctx.db.insert('journalUsage', { userId, day: TODAY, seconds: 20 }))
++    return { entryId, audio }
++  }
++
++  test('"Try again" sends one entry at most three times a UTC day; the fourth is refused and sends nothing', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const { entryId, audio } = await failedEntry(t, kin.id)
++    stubTranscriber(serverError())
++
++    for (let i = 1; i <= 3; i++) {
++      expect(await kin.as.mutation(api.journal.retryTranscription, { entryId })).toEqual({ status: 'transcribing' })
++      await runScheduled(t)
++      expect((await entries(t))[0]).toMatchObject({ status: 'failed' })
++      expect(fetchCalls).toHaveLength(3 * i)
++    }
++    const callsBefore = fetchCalls.length
++    expect(await refusal(kin.as.mutation(api.journal.retryTranscription, { entryId }))).toEqual({ code: 'journal', message: NOT_AGAIN })
++    await runScheduled(t)
++    expect(fetchCalls).toHaveLength(callsBefore)
++    const scheduled = await t.run(async (ctx) => ctx.db.system.query('_scheduled_functions').collect())
++    expect(scheduled.filter((s) => s.state.kind === 'pending')).toHaveLength(0)
++    expect((await entries(t))[0]).toMatchObject({ status: 'failed', audioId: audio })
++
++    vi.setSystemTime(Date.UTC(2026, 11, 6, 9, 0, 0))
++    stubTranscriber(ok('next day', 20))
++    expect(await kin.as.mutation(api.journal.retryTranscription, { entryId })).toEqual({ status: 'transcribing' })
++    await runScheduled(t)
++    expect((await entries(t))[0]).toMatchObject({ status: 'ready', text: 'next day' })
++  })
++
++  test('a retry that ends held does not count against the cap', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const { entryId } = await failedEntry(t, kin.id)
++    await t.run(async (ctx) => {
++      await ctx.db.patch(entryId, { usageDay: '2026-12-04', manualRetryDay: TODAY, manualRetries: 2 })
++      const row = (await ctx.db.query('journalUsage').collect())[0]!
++      await ctx.db.patch(row._id, { seconds: DAILY_ALLOWANCE_SEC })
++    })
++    expect(await kin.as.mutation(api.journal.retryTranscription, { entryId })).toEqual({ status: 'held' })
++    expect(await t.run(async (ctx) => ctx.db.get(entryId))).toMatchObject({ manualRetries: 2 })
++    expect(fetchCalls).toHaveLength(0)
++  })
++
++  test('two overlapping runs on one entry: ready once, usage corrected once, file gone, neither throws', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const audio = await upload(t)
++    const entryId = await insertEntry(t, kin.id, {
++      status: 'transcribing', source: 'voice', text: '', audioId: audio, durationSec: 30, usageDay: TODAY, usageSec: 30,
++    })
++    await t.run(async (ctx) => ctx.db.insert('journalUsage', { userId: kin.id, day: TODAY, seconds: 30 }))
++
++    // Hold both calls at the provider until both have arrived, then answer both with a 200.
++    let release!: () => void
++    const bothIn = new Promise<void>((resolve) => (release = resolve))
++    vi.stubGlobal(
++      'fetch',
++      vi.fn(async (input: string | URL, init?: RequestInit) => {
++        fetchCalls.push({ url: String(input), init })
++        if (fetchCalls.length === 2) release()
++        await bothIn
++        return ok('heard once', 45)()
++      }),
++    )
++    const results = await Promise.allSettled([
++      t.action(internal.journalTranscribe.run, { entryId }),
++      t.action(internal.journalTranscribe.run, { entryId }),
++    ])
++    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled'])
++    expect(fetchCalls).toHaveLength(2)
++    const entry = await t.run(async (ctx) => ctx.db.get(entryId))
++    expect(entry).toMatchObject({ status: 'ready', text: 'heard once', durationSec: 45, usageSec: 45 })
++    expect(entry!.audioId).toBeUndefined()
++    expect(await usage(t, kin.id)).toBe(45)
++    expect(await fileExists(t, audio)).toBe(false)
++    expect(await entries(t)).toHaveLength(1)
++  })
++
++  test('a failed entry whose audio is gone cannot be retried, but can still be edited and removed', async () => {
++    const t = convexTest(schema, modules)
++    const kin = await signUp(t, KIN)
++    const { entryId, audio } = await failedEntry(t, kin.id)
++    await t.run(async (ctx) => ctx.storage.delete(audio))
++    expect(await refusal(kin.as.mutation(api.journal.retryTranscription, { entryId }))).toEqual({ code: 'journal', message: NOT_AGAIN })
++    expect(fetchCalls).toHaveLength(0)
++    await kin.as.mutation(api.journal.updateText, { entryId, text: 'typed it instead' })
++    expect(await t.run(async (ctx) => ctx.db.get(entryId))).toMatchObject({ text: 'typed it instead', status: 'failed' })
++    expect(await kin.as.mutation(api.journal.remove, { entryId })).toBeNull()
++    expect(await entries(t)).toHaveLength(0)
++  })
++})
++
++describe('internal functions', () => {
++  test('journalInternal and journalTranscribe register nothing public; journal registers nothing internal', () => {
++    type Registered = { isPublic?: boolean; isInternal?: boolean }
++    const registered = (mod: Record<string, unknown>) =>
++      Object.entries(mod).filter(([, f]) => typeof f === 'function' && ((f as Registered).isPublic || (f as Registered).isInternal)) as Array<[string, Registered]>
++
++    const internals = [...registered(journalInternalModule), ...registered(journalTranscribeModule)]
++    expect(internals.map(([n]) => n).sort()).toEqual(['forTranscription', 'markFailed', 'run', 'saveTranscript'])
++    for (const [name, f] of internals) {
++      expect(f.isInternal, name).toBe(true)
++      expect(f.isPublic, name).toBeFalsy()
++    }
++    const publics = registered(journalModule)
++    expect(publics.map(([n]) => n).sort()).toEqual(
++      ['access', 'createTypedEntry', 'createVoiceEntry', 'generateUploadUrl', 'list', 'remove', 'retryTranscription', 'updateText'],
++    )
++    for (const [name, f] of publics) expect(f.isPublic, name).toBe(true)
++    // The references exist only on `internal` in the typed API.
++    expect(internal.journalInternal.saveTranscript).toBeDefined()
++  })
++})
+diff --git a/convex/journal.ts b/convex/journal.ts
+new file mode 100644
+index 0000000..eb8dbcc
+--- /dev/null
++++ b/convex/journal.ts
+@@ -0,0 +1,437 @@
++/**
++ * convex/journal.ts: the private voice journal.
++ *
++ * An entry is spoken (uploaded audio, transcribed by Cloudflare Workers AI in
++ * `journalTranscribe.run`) or typed. It is readable, editable and deletable
++ * only by the account that made it. The journal is open only to accounts
++ * listed in `JOURNAL_EMAILS` (`_shared/journalAccess.ts`); unset means nobody.
++ *
++ * Every function but `access` runs `requireJournalUser` first, which derives
++ * the caller from the session; no function takes a user id. Every read goes
++ * through an index on the caller's id, and every lookup by entry id checks
++ * the owner and answers "Not one of your entries" for someone else's entry
++ * and for a missing one alike.
++ *
++ * The allowance: at most `DAILY_ALLOWANCE_SEC` of audio per account per UTC
++ * day goes to the transcriber. The device's claimed length is reserved in
++ * the same mutation that creates the entry and corrected to the reported
++ * length when the transcript is saved. Past the allowance, or over
++ * `TRANSCRIBE_MAX_BYTES`, the entry is kept `held` with its audio and nothing
++ * is sent; "Try again" (`retryTranscription`) moves it on once it can.
++ *
++ * Refusals are `ConvexError({ code, message })`: `journal` may succeed later,
++ * `journalPermanent` never will for the same upload. Signed out stays a plain
++ * `Error("Not authenticated")`, the project's one exception.
++ */
++
++import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
++import { internal } from "./_generated/api"
++import { paginationOptsValidator } from "convex/server"
++import { ConvexError, v } from "convex/values"
++import type { Doc, Id } from "./_generated/dataModel"
++import { getUserId } from "./_shared/auth"
++import { isJournalEmail } from "./_shared/journalAccess"
++import {
++  DAILY_ALLOWANCE_SEC,
++  JOURNAL_ERROR_CODE,
++  JOURNAL_PERMANENT_CODE,
++  MAX_HELD_ENTRIES,
++  MAX_MANUAL_RETRIES_PER_DAY,
++  MAX_TEXT_CHARS,
++  TRANSCRIBE_MAX_BYTES,
++  UPLOAD_CEILING_BYTES,
++  clampDurationSec,
++  isIsoDate,
++  isJournalMode,
++  isStaleTranscription,
++  isValidClientId,
++  utcDay,
++  type JournalMode,
++} from "./_shared/journalRules"
++import { addUsage, deleteFileIfPresent, usedSeconds } from "./journalInternal"
++
++type Ctx = QueryCtx | MutationCtx
++
++/** Largest page `list` returns, whatever the client asks for. */
++const MAX_PAGE = 50
++/** How far ahead of the server's clock a `recordedAt` may be (clock skew), at most. */
++const MAX_FUTURE_MS = 24 * 60 * 60 * 1000
++
++const NOT_OPEN = "The journal isn't open for this account yet"
++const NOT_YOURS = "Not one of your entries"
++const NOT_AGAIN = "This entry can't be transcribed again yet"
++const TOO_MANY_HELD = "Too many recordings are waiting. Delete one or wait until tomorrow."
++const NOT_AUDIO = "That file isn't an audio recording"
++const TOO_LARGE = "That recording is too large to keep"
++const TAKEN = "That recording belongs to another entry"
++
++/** The one shape an entry leaves the server in. Never `userId`, `audioId`, `attempts` or usage. */
++export interface EntryView {
++  _id: Id<"journalEntries">
++  clientId: string
++  date: string
++  recordedAt: number
++  mode: JournalMode
++  source: "voice" | "typed"
++  status: "transcribing" | "ready" | "failed" | "held"
++  heldReason?: "allowance" | "tooLarge"
++  text: string
++  durationSec?: number
++  cutShort?: boolean
++  updatedAt: number
++  hasAudio: boolean
++}
++
++/** What `createVoiceEntry` returns: an entry, or a refusal that had to commit (Amendment 1). */
++export type CreateVoiceResult =
++  | { entryId: Id<"journalEntries">; status: "transcribing" | "held" | "ready" | "failed" }
++  | { refused: true; code: "journal" | "journalPermanent"; message: string }
++
++const createVoiceResultValidator = v.union(
++  v.object({
++    entryId: v.id("journalEntries"),
++    status: v.union(v.literal("transcribing"), v.literal("held"), v.literal("ready"), v.literal("failed")),
++  }),
++  v.object({
++    refused: v.literal(true),
++    code: v.union(v.literal("journal"), v.literal("journalPermanent")),
++    message: v.string(),
++  }),
++)
++
++// ─── Helpers ──────────────────────────────────────────────────────────────────
++
++function refused(code: "journal" | "journalPermanent", message: string): CreateVoiceResult {
++  return { refused: true, code, message }
++}
++
++function fail(message: string, code: string = JOURNAL_ERROR_CODE): never {
++  throw new ConvexError({ code, message })
++}
++
++/** A user's email, from the `users` row (the Password provider's JWT carries none). */
++async function userEmail(ctx: Ctx, userId: string): Promise<string | null> {
++  const id = ctx.db.normalizeId("users", userId)
++  const user = id ? await ctx.db.get(id) : null
++  return user?.email ?? null
++}
++
++/** The caller's user id, when signed in and on `JOURNAL_EMAILS`. Runs first in every function but `access`. */
++async function requireJournalUser(ctx: Ctx): Promise<string> {
++  const identity = await ctx.auth.getUserIdentity()
++  if (!identity) throw new Error("Not authenticated")
++  const userId = getUserId(identity.subject)
++  if (!isJournalEmail(await userEmail(ctx, userId))) fail(NOT_OPEN)
++  return userId
++}
++
++/** The caller's own entry, or the refusal that does not say whether the id exists. */
++async function ownEntry(ctx: Ctx, userId: string, entryId: Id<"journalEntries">): Promise<Doc<"journalEntries">> {
++  const entry = await ctx.db.get(entryId)
++  if (!entry || entry.userId !== userId) fail(NOT_YOURS)
++  return entry
++}
++
++async function entryByClientId(ctx: Ctx, userId: string, clientId: string) {
++  return await ctx.db
++    .query("journalEntries")
++    .withIndex("by_user_and_clientId", (q) => q.eq("userId", userId).eq("clientId", clientId))
++    .first()
++}
++
++function toView(e: Doc<"journalEntries">): EntryView {
++  const view: EntryView = {
++    _id: e._id,
++    clientId: e.clientId,
++    date: e.date,
++    recordedAt: e.recordedAt,
++    mode: e.mode,
++    source: e.source,
++    status: e.status,
++    text: e.text,
++    updatedAt: e.updatedAt,
++    hasAudio: e.audioId !== undefined,
++  }
++  if (e.heldReason !== undefined) view.heldReason = e.heldReason
++  if (e.durationSec !== undefined) view.durationSec = e.durationSec
++  if (e.cutShort !== undefined) view.cutShort = e.cutShort
++  return view
++}
++
++function assertEntryFields(args: { clientId: string; mode: string; date: string; recordedAt: number }): JournalMode {
++  if (!isValidClientId(args.clientId)) fail("That entry's id isn't valid")
++  if (!isIsoDate(args.date)) fail("That date isn't a valid day")
++  if (!isJournalMode(args.mode)) fail("That journal mode doesn't exist")
++  if (!Number.isFinite(args.recordedAt) || args.recordedAt < 0 || args.recordedAt > Date.now() + MAX_FUTURE_MS) {
++    fail("That recording time isn't valid")
++  }
++  return args.mode
++}
++
++/** Text an entry may hold: trimmed, 1 to `MAX_TEXT_CHARS` characters. */
++function entryText(raw: string): string {
++  const text = raw.trim()
++  if (text.length === 0) fail("Write something before saving")
++  if (text.length > MAX_TEXT_CHARS) fail(`That entry is too long. The most it can hold is ${MAX_TEXT_CHARS.toLocaleString("en")} characters.`)
++  return text
++}
++
++/** Held entries the caller already has, counted through an index, reading at most the cap. */
++async function heldCount(ctx: Ctx, userId: string): Promise<number> {
++  const rows = await ctx.db
++    .query("journalEntries")
++    .withIndex("by_user_and_status", (q) => q.eq("userId", userId).eq("status", "held"))
++    .take(MAX_HELD_ENTRIES)
++  return rows.length
++}
++
++// ─── Reads ────────────────────────────────────────────────────────────────────
++
++/**
++ * Whether the caller may use the journal, and how many seconds of audio are
++ * left today (UTC). Never throws: the UI uses it to hide the microphone.
++ */
++export const access = query({
++  args: {},
++  handler: async (ctx): Promise<{ allowed: boolean; secondsLeftToday: number }> => {
++    const identity = await ctx.auth.getUserIdentity()
++    if (!identity) return { allowed: false, secondsLeftToday: 0 }
++    const userId = getUserId(identity.subject)
++    if (!isJournalEmail(await userEmail(ctx, userId))) return { allowed: false, secondsLeftToday: 0 }
++    const used = await usedSeconds(ctx, userId, utcDay(Date.now()))
++    return { allowed: true, secondsLeftToday: Math.max(0, DAILY_ALLOWANCE_SEC - used) }
++  },
++})
++
++/** The caller's entries, newest first by `recordedAt`, at most `MAX_PAGE` a page. */
++export const list = query({
++  args: { paginationOpts: paginationOptsValidator },
++  handler: async (ctx, { paginationOpts }) => {
++    const userId = await requireJournalUser(ctx)
++    const numItems = Math.min(MAX_PAGE, Math.max(1, Math.floor(paginationOpts.numItems) || 1))
++    const result = await ctx.db
++      .query("journalEntries")
++      .withIndex("by_user_and_recordedAt", (q) => q.eq("userId", userId))
++      .order("desc")
++      .paginate({ ...paginationOpts, numItems })
++    return { ...result, page: result.page.map(toView) }
++  },
++})
++
++// ─── Writes ───────────────────────────────────────────────────────────────────
++
++/** A one-hour URL to POST one recording to. Only an allowed caller gets one. */
++export const generateUploadUrl = mutation({
++  args: {},
++  handler: async (ctx): Promise<string> => {
++    await requireJournalUser(ctx)
++    return await ctx.storage.generateUploadUrl()
++  },
++})
++
++/**
++ * Turns an uploaded recording into an entry. Idempotent on `clientId`: a
++ * re-send returns the entry made the first time and deletes the duplicate
++ * upload. Inside the allowance and the size limit the entry is
++ * `transcribing` and the transcription is scheduled; otherwise it is `held`
++ * with its audio and nothing is sent.
++ *
++ * Five refusals about the file are returned, not thrown (contract
++ * Amendment 1): a mutation that throws commits nothing, so a delete before
++ * the throw would be rolled back with it. Returning lets the delete hold.
++ * Signed out, not listed and bad fields still throw.
++ */
++export const createVoiceEntry = mutation({
++  args: {
++    clientId: v.string(),
++    storageId: v.id("_storage"),
++    durationSec: v.number(),
++    mode: v.string(),
++    date: v.string(),
++    recordedAt: v.number(),
++    cutShort: v.optional(v.boolean()),
++  },
++  returns: createVoiceResultValidator,
++  handler: async (ctx, args): Promise<CreateVoiceResult> => {
++    const userId = await requireJournalUser(ctx)
++    const mode = assertEntryFields(args)
++
++    const existing = await entryByClientId(ctx, userId, args.clientId)
++    if (existing) {
++      // The duplicate upload goes, unless it is this entry's own audio or any
++      // other entry's: a re-send must never delete audio an entry relies on.
++      if (existing.audioId !== args.storageId) {
++        const holder = await ctx.db
++          .query("journalEntries")
++          .withIndex("by_audioId", (q) => q.eq("audioId", args.storageId))
++          .first()
++        if (!holder) await deleteFileIfPresent(ctx, args.storageId)
++      }
++      return { entryId: existing._id, status: existing.status }
++    }
++
++    const file = await ctx.db.system.get("_storage", args.storageId)
++    if (!file) return refused(JOURNAL_PERMANENT_CODE, NOT_AUDIO)
++    const holder = await ctx.db
++      .query("journalEntries")
++      .withIndex("by_audioId", (q) => q.eq("audioId", args.storageId))
++      .first()
++    // Another entry's audio: refused, and the file is kept.
++    if (holder) return refused(JOURNAL_PERMANENT_CODE, TAKEN)
++    if (!file.contentType || !file.contentType.toLowerCase().startsWith("audio/")) {
++      await ctx.storage.delete(args.storageId)
++      return refused(JOURNAL_PERMANENT_CODE, NOT_AUDIO)
++    }
++    if (file.size > UPLOAD_CEILING_BYTES) {
++      await ctx.storage.delete(args.storageId)
++      return refused(JOURNAL_PERMANENT_CODE, TOO_LARGE)
++    }
++
++    const now = Date.now()
++    const today = utcDay(now)
++    const seconds = clampDurationSec(args.durationSec)
++    const used = await usedSeconds(ctx, userId, today)
++    const heldReason = used >= DAILY_ALLOWANCE_SEC ? "allowance" : file.size > TRANSCRIBE_MAX_BYTES ? "tooLarge" : null
++
++    // Refused, and this copy goes: the device still has the recording in its outbox.
++    if (heldReason && (await heldCount(ctx, userId)) >= MAX_HELD_ENTRIES) {
++      await ctx.storage.delete(args.storageId)
++      return refused(JOURNAL_ERROR_CODE, TOO_MANY_HELD)
++    }
++
++    const base = {
++      userId,
++      clientId: args.clientId,
++      date: args.date,
++      recordedAt: args.recordedAt,
++      mode,
++      source: "voice" as const,
++      text: "",
++      durationSec: seconds,
++      audioId: args.storageId,
++      attempts: 0,
++      updatedAt: now,
++      ...(args.cutShort !== undefined ? { cutShort: args.cutShort } : {}),
++    }
++
++    if (heldReason) {
++      const entryId = await ctx.db.insert("journalEntries", { ...base, status: "held", heldReason })
++      return { entryId, status: "held" }
++    }
++
++    const entryId = await ctx.db.insert("journalEntries", {
++      ...base,
++      status: "transcribing",
++      usageDay: today,
++      usageSec: seconds,
++    })
++    await addUsage(ctx, userId, today, seconds)
++    await ctx.scheduler.runAfter(0, internal.journalTranscribe.run, { entryId })
++    return { entryId, status: "transcribing" }
++  },
++})
++
++/** A typed entry: `ready` at once, idempotent on `clientId`, no allowance used. */
++export const createTypedEntry = mutation({
++  args: { clientId: v.string(), text: v.string(), mode: v.string(), date: v.string(), recordedAt: v.number() },
++  handler: async (ctx, args): Promise<{ entryId: Id<"journalEntries"> }> => {
++    const userId = await requireJournalUser(ctx)
++    const mode = assertEntryFields(args)
++    const existing = await entryByClientId(ctx, userId, args.clientId)
++    if (existing) return { entryId: existing._id }
++    const text = entryText(args.text)
++    const entryId = await ctx.db.insert("journalEntries", {
++      userId,
++      clientId: args.clientId,
++      date: args.date,
++      recordedAt: args.recordedAt,
++      mode,
++      source: "typed",
++      status: "ready",
++      text,
++      attempts: 0,
++      updatedAt: Date.now(),
++    })
++    return { entryId }
++  },
++})
++
++/** Replaces an entry's text. Not while it is being transcribed: the transcript would overwrite it. */
++export const updateText = mutation({
++  args: { entryId: v.id("journalEntries"), text: v.string() },
++  handler: async (ctx, args): Promise<null> => {
++    const userId = await requireJournalUser(ctx)
++    const entry = await ownEntry(ctx, userId, args.entryId)
++    if (entry.status === "transcribing") fail("This entry is still being transcribed. Edit it once the text is in.")
++    const text = entryText(args.text)
++    await ctx.db.patch(entry._id, { text, updatedAt: Date.now() })
++    return null
++  },
++})
++
++/** Deletes an entry and its audio for good. Seconds already used are not given back. */
++export const remove = mutation({
++  args: { entryId: v.id("journalEntries") },
++  handler: async (ctx, args): Promise<null> => {
++    const userId = await requireJournalUser(ctx)
++    const entry = await ownEntry(ctx, userId, args.entryId)
++    if (entry.audioId) await deleteFileIfPresent(ctx, entry.audioId)
++    await ctx.db.delete(entry._id)
++    return null
++  },
++})
++
++/**
++ * "Try again": for a `failed` entry, a `held` one, or one `transcribing`
++ * for longer than `STALE_TRANSCRIBING_MS`. Starts a fresh run of tries. The
++ * entry's seconds are reserved again only when they are not already counted
++ * under today's UTC day (`usageDay`); a held entry still past the allowance,
++ * or still too large, stays held. One entry is sent at most
++ * `MAX_MANUAL_RETRIES_PER_DAY` times a UTC day this way; the next is refused.
++ */
++export const retryTranscription = mutation({
++  args: { entryId: v.id("journalEntries") },
++  handler: async (ctx, args): Promise<{ status: "transcribing" | "held" }> => {
++    const userId = await requireJournalUser(ctx)
++    const entry = await ownEntry(ctx, userId, args.entryId)
++    const now = Date.now()
++    const eligible = entry.status === "failed" || entry.status === "held" || isStaleTranscription(entry, now)
++    if (!eligible || !entry.audioId) fail(NOT_AGAIN)
++    const file = await ctx.db.system.get("_storage", entry.audioId)
++    if (!file) fail(NOT_AGAIN)
++
++    const today = utcDay(now)
++    const counted = entry.usageDay === today
++    const seconds = entry.durationSec ?? clampDurationSec(Number.NaN)
++    const heldReason =
++      !counted && (await usedSeconds(ctx, userId, today)) >= DAILY_ALLOWANCE_SEC
++        ? "allowance"
++        : file.size > TRANSCRIBE_MAX_BYTES
++          ? "tooLarge"
++          : null
++
++    if (heldReason) {
++      // Nothing is sent, so a retry that ends held does not count against the cap.
++      await ctx.db.patch(entry._id, { status: "held", heldReason, attempts: 0, updatedAt: now })
++      return { status: "held" }
++    }
++
++    // At most `MAX_MANUAL_RETRIES_PER_DAY` runs a UTC day per entry, so
++    // "Try again" is never an uncounted route to the paid call.
++    const retriesToday = entry.manualRetryDay === today ? (entry.manualRetries ?? 0) : 0
++    if (retriesToday >= MAX_MANUAL_RETRIES_PER_DAY) fail(NOT_AGAIN)
++
++    if (!counted) await addUsage(ctx, userId, today, seconds)
++    await ctx.db.patch(entry._id, {
++      status: "transcribing",
++      heldReason: undefined,
++      attempts: 0,
++      updatedAt: now,
++      manualRetryDay: today,
++      manualRetries: retriesToday + 1,
++      ...(counted ? {} : { usageDay: today, usageSec: seconds }),
++    })
++    await ctx.scheduler.runAfter(0, internal.journalTranscribe.run, { entryId: entry._id })
++    return { status: "transcribing" }
++  },
++})
+diff --git a/convex/journalInternal.ts b/convex/journalInternal.ts
+new file mode 100644
+index 0000000..e6bb88e
+--- /dev/null
++++ b/convex/journalInternal.ts
+@@ -0,0 +1,104 @@
++/**
++ * convex/journalInternal.ts: the transcription action's database side.
++ *
++ * Internal only: nothing here is on the public `api`, so no client can call
++ * it. Each function does nothing unless the entry still exists, is
++ * `transcribing` and holds audio, because a stale retry, a `remove` mid-flight
++ * or a rescheduled try can all deliver a late or second run.
++ *
++ * Also the two allowance helpers `journal.ts` shares (`usedSeconds`,
++ * `addUsage`); they are plain functions, not registered ones.
++ */
++
++import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server"
++import { internal } from "./_generated/api"
++import { v } from "convex/values"
++import type { Id } from "./_generated/dataModel"
++import { MAX_ATTEMPTS, reportedSeconds, retryDelayMs, transcriptText } from "./_shared/journalRules"
++
++/** Seconds already counted against `userId`'s allowance on `day` (a UTC day). One point read. */
++export async function usedSeconds(ctx: QueryCtx | MutationCtx, userId: string, day: string): Promise<number> {
++  const row = await ctx.db
++    .query("journalUsage")
++    .withIndex("by_user_and_day", (q) => q.eq("userId", userId).eq("day", day))
++    .unique()
++  return row?.seconds ?? 0
++}
++
++/** Adds `delta` seconds (may be negative) to one day's usage, never below zero. */
++export async function addUsage(ctx: MutationCtx, userId: string, day: string, delta: number): Promise<void> {
++  const row = await ctx.db
++    .query("journalUsage")
++    .withIndex("by_user_and_day", (q) => q.eq("userId", userId).eq("day", day))
++    .unique()
++  if (row) {
++    await ctx.db.patch(row._id, { seconds: Math.max(0, row.seconds + delta) })
++  } else {
++    await ctx.db.insert("journalUsage", { userId, day, seconds: Math.max(0, delta) })
++  }
++}
++
++/** Deletes a stored file if it still exists (deleting a missing file throws). */
++export async function deleteFileIfPresent(ctx: MutationCtx, storageId: Id<"_storage">): Promise<void> {
++  if (await ctx.db.system.get("_storage", storageId)) await ctx.storage.delete(storageId)
++}
++
++/** What the action needs to send: the audio's id. Null unless the entry is waiting for its transcript. */
++export const forTranscription = internalQuery({
++  args: { entryId: v.id("journalEntries") },
++  handler: async (ctx, { entryId }): Promise<{ audioId: Id<"_storage"> } | null> => {
++    const entry = await ctx.db.get(entryId)
++    if (!entry || entry.status !== "transcribing" || !entry.audioId) return null
++    return { audioId: entry.audioId }
++  },
++})
++
++/**
++ * Stores the transcript, marks the entry ready, corrects the reserved
++ * allowance to the length the transcriber reported, and deletes the audio in
++ * the same transaction, so a saved transcript never leaves its audio behind.
++ * Returns whether it saved.
++ */
++export const saveTranscript = internalMutation({
++  args: { entryId: v.id("journalEntries"), text: v.string(), reportedSec: v.optional(v.number()) },
++  handler: async (ctx, args): Promise<boolean> => {
++    const entry = await ctx.db.get(args.entryId)
++    if (!entry || entry.status !== "transcribing" || !entry.audioId) return false
++    const reported = reportedSeconds(args.reportedSec)
++    if (reported !== null && entry.usageDay !== undefined) {
++      await addUsage(ctx, entry.userId, entry.usageDay, reported - (entry.usageSec ?? 0))
++    }
++    await ctx.db.patch(entry._id, {
++      text: transcriptText(args.text),
++      status: "ready",
++      heldReason: undefined,
++      audioId: undefined,
++      updatedAt: Date.now(),
++      ...(reported !== null ? { durationSec: reported } : {}),
++      ...(reported !== null && entry.usageDay !== undefined ? { usageSec: reported } : {}),
++    })
++    await deleteFileIfPresent(ctx, entry.audioId)
++    return true
++  },
++})
++
++/**
++ * One try failed. Below `MAX_ATTEMPTS` the action is scheduled again after a
++ * growing wait (30 s, then 2 min); at the cap the entry is `failed`. The
++ * audio is kept either way, so "Try again" can still transcribe it.
++ */
++export const markFailed = internalMutation({
++  args: { entryId: v.id("journalEntries") },
++  handler: async (ctx, { entryId }): Promise<null> => {
++    const entry = await ctx.db.get(entryId)
++    if (!entry || entry.status !== "transcribing" || !entry.audioId) return null
++    const attempts = entry.attempts + 1
++    if (attempts < MAX_ATTEMPTS) {
++      await ctx.db.patch(entryId, { attempts, updatedAt: Date.now() })
++      await ctx.scheduler.runAfter(retryDelayMs(attempts), internal.journalTranscribe.run, { entryId })
++    } else {
++      await ctx.db.patch(entryId, { attempts, status: "failed", updatedAt: Date.now() })
++    }
++    return null
++  },
++})
+diff --git a/convex/journalTranscribe.ts b/convex/journalTranscribe.ts
+new file mode 100644
+index 0000000..fdd4d9c
+--- /dev/null
++++ b/convex/journalTranscribe.ts
+@@ -0,0 +1,96 @@
++"use node"
++
++/**
++ * convex/journalTranscribe.ts: sends one journal recording to Cloudflare
++ * Workers AI (`@cf/openai/whisper-large-v3-turbo`) and saves the text.
++ *
++ * A Node action because base64 of a 10-minute file is a few MB, past what the
++ * default runtime comfortably holds. It reads the entry only through
++ * `journalInternal.forTranscription` and writes only through
++ * `saveTranscript` (which also deletes the audio) and `markFailed` (which
++ * retries or gives up, keeping the audio).
++ *
++ * Env (Convex dashboard): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_AI_TOKEN (a token
++ * with "Workers AI - Read" and "Workers AI - Edit"). Neither is ever returned
++ * or logged. Logs carry the entry id and an HTTP status at most: never the
++ * text, the audio or the provider's response body.
++ */
++
++import { internalAction } from "./_generated/server"
++import { internal } from "./_generated/api"
++import { v } from "convex/values"
++import { bytesToBase64 } from "./_shared/journalRules"
++
++const MODEL = "@cf/openai/whisper-large-v3-turbo"
++/** A 10-minute file took 22.6 s in the spike; this bounds a hung call well inside the action's limit. */
++const CALL_TIMEOUT_MS = 120_000
++
++interface Transcript {
++  text: string
++  reportedSec?: number
++}
++
++/** The text and length from a Workers AI response, or null when it is not a success. */
++function parseResponse(body: unknown): Transcript | null {
++  if (typeof body !== "object" || body === null) return null
++  const { success, result } = body as { success?: unknown; result?: unknown }
++  if (success !== true || typeof result !== "object" || result === null) return null
++  const { text, transcription_info } = result as { text?: unknown; transcription_info?: unknown }
++  if (typeof text !== "string") return null
++  const duration =
++    typeof transcription_info === "object" && transcription_info !== null
++      ? (transcription_info as { duration?: unknown }).duration
++      : undefined
++  return typeof duration === "number" ? { text, reportedSec: duration } : { text }
++}
++
++export const run = internalAction({
++  args: { entryId: v.id("journalEntries") },
++  handler: async (ctx, { entryId }): Promise<null> => {
++    const job = await ctx.runQuery(internal.journalInternal.forTranscription, { entryId })
++    if (!job) return null
++
++    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
++    const token = process.env.CLOUDFLARE_AI_TOKEN
++    if (!accountId || !token) {
++      console.error("[journal] transcriber is not configured; entry", entryId)
++      await ctx.runMutation(internal.journalInternal.markFailed, { entryId })
++      return null
++    }
++
++    let transcript: Transcript | null = null
++    try {
++      const blob = await ctx.storage.get(job.audioId)
++      if (!blob) {
++        console.error("[journal] audio file is missing; entry", entryId)
++      } else {
++        const audio = bytesToBase64(new Uint8Array(await blob.arrayBuffer()))
++        const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${MODEL}`, {
++          method: "POST",
++          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
++          body: JSON.stringify({ audio }),
++          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
++        })
++        if (!response.ok) {
++          console.error("[journal] transcriber refused; entry", entryId, "status", response.status)
++        } else {
++          transcript = parseResponse(await response.json())
++          if (!transcript) console.error("[journal] transcriber reported no success; entry", entryId)
++        }
++      }
++    } catch {
++      console.error("[journal] transcriber call failed; entry", entryId)
++    }
++
++    if (!transcript) {
++      await ctx.runMutation(internal.journalInternal.markFailed, { entryId })
++      return null
++    }
++    await ctx.runMutation(internal.journalInternal.saveTranscript, {
++      entryId,
++      text: transcript.text,
++      ...(transcript.reportedSec !== undefined ? { reportedSec: transcript.reportedSec } : {}),
++    })
++    return null
++  },
++})
+diff --git a/convex/schema.ts b/convex/schema.ts
+index 9feb4e9..6195fb4 100644
+--- a/convex/schema.ts
++++ b/convex/schema.ts
+@@ -270,4 +270,56 @@ export default defineSchema({
+   })
+     .index("by_challenge_user_date", ["challengeId", "userId", "date"])
+     .index("by_user_date", ["userId", "date"]),
++
++  // ── Voice journal ─────────────────────────────────────────────────────────
++  // Private to the account that made each entry: every function in
++  // `convex/journal.ts` derives the caller and reads through a `userId` index.
++  // Nothing here is ever copied into `plannerDays`, `challengeDays` or an
++  // admin read. Rules and limits: `convex/_shared/journalRules.ts`.
++  journalEntries: defineTable({
++    userId: v.string(),
++    /** Made on the device; a re-send with the same id returns the same entry. */
++    clientId: v.string(),
++    /** The local ISO day the device gave. */
++    date: v.string(),
++    recordedAt: v.number(),
++    mode: v.union(
++      v.literal("capture"),
++      v.literal("slipped"),
++      v.literal("work"),
++      v.literal("goodThings"),
++      v.literal("weekly"),
++    ),
++    source: v.union(v.literal("voice"), v.literal("typed")),
++    status: v.union(v.literal("transcribing"), v.literal("ready"), v.literal("failed"), v.literal("held")),
++    heldReason: v.optional(v.union(v.literal("allowance"), v.literal("tooLarge"))),
++    /** "" until transcribed. */
++    text: v.string(),
++    durationSec: v.optional(v.number()),
++    /** The audio in transit; cleared (and the file deleted) once the transcript is saved. */
++    audioId: v.optional(v.id("_storage")),
++    /** Automatic transcription tries in the current run. */
++    attempts: v.number(),
++    cutShort: v.optional(v.boolean()),
++    updatedAt: v.number(),
++    /** The UTC day this entry's seconds were last reserved under in `journalUsage`. */
++    usageDay: v.optional(v.string()),
++    /** The seconds reserved under `usageDay`; corrected to the transcriber's length. */
++    usageSec: v.optional(v.number()),
++    /** The UTC day of the last "Try again" that sent this entry to the transcriber. */
++    manualRetryDay: v.optional(v.string()),
++    /** How many "Try again" runs were sent on `manualRetryDay`; at most `MAX_MANUAL_RETRIES_PER_DAY`. */
++    manualRetries: v.optional(v.number()),
++  })
++    .index("by_user_and_recordedAt", ["userId", "recordedAt"])
++    .index("by_user_and_clientId", ["userId", "clientId"])
++    .index("by_audioId", ["audioId"])
++    .index("by_user_and_status", ["userId", "status"]),
++
++  /** Seconds of audio sent to the transcriber, per account per UTC day: the daily allowance. */
++  journalUsage: defineTable({
++    userId: v.string(),
++    day: v.string(),
++    seconds: v.number(),
++  }).index("by_user_and_day", ["userId", "day"]),
+ })
+diff --git a/docs/DEPLOYMENT.md b/docs/DEPLOYMENT.md
+index e08420a..00d3dbc 100644
+--- a/docs/DEPLOYMENT.md
++++ b/docs/DEPLOYMENT.md
+@@ -196,6 +196,52 @@ site, so follow this order. Every step needs `npx convex login` first.
+    Convex dashboard and their definitions removed from `convex/schema.ts`.
+    Not before: the schema comment there explains why.
+ 
++## Shipping the voice journal
++
++The journal (`convex/journal.ts`, `journalInternal.ts`, `journalTranscribe.ts`)
++adds two tables and new functions and changes nothing that exists, so the live
++client is unaffected by the backend going first. Each step needs the owner's
++yes at the time.
++
++1. **Cloudflare.** The owner creates a Cloudflare account and keeps it on the
++   **Free plan**. That plan is the spend cap: past its daily Workers AI
++   allowance calls fail with an error and nothing is billed. Source:
++   [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/),
++   read 2026-12-05: "If you exceed any one of the above limits, further
++   operations will fail with an error". The free allocation is 10,000 Neurons
++   a day; this model costs 46.63 neurons per audio minute. Moving the account
++   to a paid plan removes that cap; do not, without deciding a new one. Create
++   an API token with **Workers AI - Read** and **Workers AI - Edit**, nothing
++   else.
++2. **Env vars, on each deployment** (dev first, prod when it ships). Set the
++   token from a file on Windows, as for the JWT keys, so it never sits in shell
++   history:
++   ```bash
++   npx convex env set CLOUDFLARE_ACCOUNT_ID "<account id>"
++   npx convex env set CLOUDFLARE_AI_TOKEN --from-file cf-token.txt
++   npx convex env set JOURNAL_EMAILS "you@example.com"
++   # the same three with --prod for production
++   ```
++   `JOURNAL_EMAILS` must hold the account's stored email exactly as it was
++   signed up (lower case, no spaces); unset means nobody.
++3. **Backend first**: `npx convex deploy`. Then the client, by merging to
++   `main`.
++4. **Check after deploy**: signed out, `/journal` shows the sign-in form; an
++   account not on the list sees no microphone button; one short recording
++   becomes text and its audio file is gone from the dashboard's Files.
++
++**Switch it off** at once, without a deploy: unset `JOURNAL_EMAILS`
++(`npx convex env remove JOURNAL_EMAILS`, with `--prod` on prod). `access`
++then answers `allowed: false` (so the microphone button disappears), every
++other journal function refuses, and no new transcription is scheduled; one already
++scheduled still runs its remaining tries (three at most per entry). To stop
++those too, unset `CLOUDFLARE_AI_TOKEN`: each try then fails without a call.
++
++**Rollback**: revert the merge on `main`. The two tables stay defined (a table
++definition is removed only after an export), and entries already saved are
++kept. Uploads never attached to an entry (the app died between the upload and
++the call) stay in storage until a sweep exists; they can be deleted by hand in the dashboard's Files.
++
+ ## ⚠ Deploys are gated on a TypeScript check
+ 
+ `convex deploy` and `convex dev` typecheck everything matched by

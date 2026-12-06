@@ -47,6 +47,7 @@ import { useChallengeSync } from "../../hooks/useChallengeSync";
 import { buildChallengeSummary, challengeProgress } from "../../domain/challenge";
 import { challengePillLabel } from "../../domain/challengeList";
 import { ChallengeTodayBlock } from "../challenge/ChallengeTodayBlock";
+import { JournalMicButton } from "../journal/JournalMicButton";
 import { usePersistentState, getOrCreateDay } from "../../storage/localStorageState";
 import { useAuth } from "../../contexts/AuthContext";
 import { removeTaskFromGoogle, scheduleTaskInCalendar, unscheduleTaskFromCalendar } from "../../services/calendarSyncService";
@@ -777,6 +778,11 @@ export function DayPlanner() {
 
             {renderSection(listSection, { overloadThreshold: 7, addPlaceholder: "Add a task" })}
             {legacySections.map((section) => renderSection(section))}
+          </ErrorBoundary>
+
+          {/* The journal's record button, with its own spacer; only for an account it is open to. */}
+          <ErrorBoundary fallback={null}>
+            <JournalMicButton />
           </ErrorBoundary>
         </div>
 
