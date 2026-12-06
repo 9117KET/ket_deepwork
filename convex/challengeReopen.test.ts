@@ -8,7 +8,7 @@
  * Run with: npm run test:convex
  */
 import { convexTest } from 'convex-test'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ConvexError } from 'convex/values'
 import schema from './schema'
 import { api, internal } from './_generated/api'
@@ -78,6 +78,14 @@ const snapshot = (t: T) =>
   }))
 const scheduledMails = (t: T) =>
   t.run(async (ctx) => (await ctx.db.system.query('_scheduled_functions').collect()).map((f) => f.args[0] as { to: string; subject: string; text: string }))
+
+// Load the email action once, in real time, before any test. convex-test loads a
+// scheduled function's module on first use while fake timers are being pumped;
+// under full-suite load that first load can outlast its pump limit ("scheduled
+// function did not complete after 10000 timer pumps").
+beforeAll(async () => {
+  await modules['./email.ts']()
+})
 
 beforeEach(() => {
   // 22 Oct, 12:00 Berlin, 06:00 New York.
