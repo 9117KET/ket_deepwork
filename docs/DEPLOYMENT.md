@@ -204,9 +204,13 @@ flow the old backend does not have.
 1. **Google Cloud** (APIs & Services → Credentials, the OAuth client already
    used for the calendar, or a new Web client): add the Convex callback for
    each deployment to *Authorized redirect URIs*:
-   `https://<deployment>.convex.site/api/auth/callback/google`
-   (dev `knowing-gopher-377`, prod `nautical-wolf-453`). The site callback
-   for the calendar stays as it is.
+   `<CONVEX_SITE_URL>/api/auth/callback/google`, where the deployment's own
+   site URL may carry a region: dev is
+   `https://knowing-gopher-377.eu-west-1.convex.site/api/auth/callback/google`,
+   prod `https://nautical-wolf-453.convex.site/api/auth/callback/google`.
+   Check with `npx convex env get CONVEX_SITE_URL [--prod]`; a missing region
+   gives Google's `redirect_uri_mismatch`. All three are registered (9 Dec
+   2026). The site callback for the calendar stays as it is.
 2. **Convex env**, both deployments:
    ```bash
    npx convex env set AUTH_GOOGLE_ID <client id>

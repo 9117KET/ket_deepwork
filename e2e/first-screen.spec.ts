@@ -52,7 +52,7 @@ test.describe('first screen', () => {
     await expect(page.getByRole('alert')).toHaveText('Choose a password of at least 8 characters.')
   })
 
-  test('forgot password: same reply for any address, then the code step checks its fields', async ({ page }) => {
+  test('forgot password: its own screen, an empty address refused, and the way back', async ({ page }) => {
     await page.goto('/')
     await page.getByRole('button', { name: 'Forgot password?' }).click()
     await expect(page.getByRole('heading', { name: 'Set a new password' })).toBeVisible()
@@ -61,6 +61,17 @@ test.describe('first screen', () => {
     await page.getByRole('button', { name: 'Email me a code' }).click()
     await expect(page.getByRole('alert')).toHaveText('Enter your email address.')
 
+    await page.getByRole('button', { name: 'Back to sign in' }).click()
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
+  })
+
+  // Sending a code needs a real Convex backend; CI builds against a placeholder URL
+  // (`.github/workflows/ci.yml`), so this runs locally only. The sending itself is
+  // covered by `convex/authAccounts.test.ts`.
+  test('forgot password: same reply for any address, then the code step checks its fields', async ({ page }) => {
+    test.skip((process.env.VITE_CONVEX_URL ?? '').includes('placeholder'), 'needs a real Convex backend')
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Forgot password?' }).click()
     await page.getByLabel('Email', { exact: true }).fill('nobody-here@example.com')
     await page.getByRole('button', { name: 'Email me a code' }).click()
     await expect(
