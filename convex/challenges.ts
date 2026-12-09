@@ -289,12 +289,37 @@ function isAdminEmail(email: string | null | undefined): boolean {
 }
 
 /**
- * The challenge as one member sees it. The warning says "me" or "not me" and
+ * Every inactivity warning standing on a running challenge, active members
+ * in join order: each member's own (`challengeMembers.warning`), plus a
+ * legacy single-slot `challenges.warning` the sweep has not moved yet. An
+ * ended challenge has none to show.
+ */
+function standingWarnings(c: Doc<"challenges">, rows: Doc<"challengeMembers">[]) {
+  if (c.status !== "active") return []
+  const out: Array<{ member: Doc<"challengeMembers">; missedSince: string; issuedAt: number }> = []
+  for (const m of activeInJoinOrder(rows)) {
+    if (m.warning) out.push({ member: m, missedSince: m.warning.missedSince, issuedAt: m.warning.issuedAt })
+    else if (c.warning && c.warning.userId === m.userId) out.push({ member: m, missedSince: c.warning.missedSince, issuedAt: c.warning.issuedAt })
+  }
+  return out
+}
+
+/**
+ * The challenge as one member sees it. A warning says "me" or "not me" and
  * names the warned member by key and display name, never a user id.
+ * `warnings` lists every member warned now; `warning` is one of them (the
+ * viewer's own first), kept for clients built before several could be.
  * `rows` are the challenge's member rows (`memberRowsOf`), active and former.
  */
 function challengeView(c: Doc<"challenges">, viewer: string, rows: Doc<"challengeMembers">[]) {
-  const warned = c.warning ? rows.find((m) => m.userId === c.warning!.userId) : undefined
+  const warnings = standingWarnings(c, rows).map((w) => ({
+    forMe: w.member.userId === viewer,
+    missedSince: w.missedSince,
+    issuedAt: w.issuedAt,
+    /** The warned member's key and name. */
+    memberKey: w.member._id as string,
+    displayName: w.member.displayName,
+  }))
   return {
     id: c._id,
     name: c.name,
@@ -306,16 +331,8 @@ function challengeView(c: Doc<"challenges">, viewer: string, rows: Doc<"challeng
     status: c.status,
     endedReason: c.endedReason ?? null,
     endedAt: c.endedAt ?? null,
-    warning: c.warning
-      ? {
-          forMe: c.warning.userId === viewer,
-          missedSince: c.warning.missedSince,
-          issuedAt: c.warning.issuedAt,
-          /** The warned member's key and name; empty key and "A former member" if their row is gone. */
-          memberKey: warned ? (warned._id as string) : "",
-          displayName: warned?.displayName ?? "A former member",
-        }
-      : null,
+    warning: warnings.find((w) => w.forMe) ?? warnings[0] ?? null,
+    warnings,
     isCreator: c.createdBy === viewer,
     /** Created for one person and nobody has joined since. Rows without the field are two-person. */
     solo: c.solo === true,
@@ -561,7 +578,7 @@ async function upsertDay(
  * warned member who acts is never closed by a sweep that read stale rows.
  */
 async function recordAct(ctx: MutationCtx, { challenge, me }: Membership, now: number): Promise<void> {
-  await ctx.db.patch(me._id, { lastActedAt: now })
+  await ctx.db.patch(me._id, { lastActedAt: now, warning: undefined })
   if (challenge.warning && challenge.warning.userId === me.userId) {
     await ctx.db.patch(challenge._id, { warning: undefined })
   }
@@ -821,7 +838,9 @@ export interface AdminChallengeRow {
   endDate: string
   createdAt: number
   endedAt: number | null
+  /** The first warning standing (join order); `warnings` has them all. */
   warning: { displayName: string; missedSince: string; issuedAt: number } | null
+  warnings: Array<{ displayName: string; missedSince: string; issuedAt: number }>
   solo: boolean
   /** Rows of members who left or were dropped; they are not in `members`. */
   formerMembers: number
@@ -869,7 +888,7 @@ export const adminListChallenges = query({
           isCreator: m.userId === c.createdBy,
         })
       }
-      const warned = c.warning ? all.find((m) => m.userId === c.warning!.userId) : undefined
+      const standing = standingWarnings(c, all)[0]
       rows.push({
         id: c._id,
         name: c.name,
@@ -879,9 +898,8 @@ export const adminListChallenges = query({
         endDate: c.endDate,
         createdAt: c.createdAt,
         endedAt: c.endedAt ?? null,
-        warning: c.warning
-          ? { displayName: warned?.displayName ?? "A former member", missedSince: c.warning.missedSince, issuedAt: c.warning.issuedAt }
-          : null,
+        warning: standing ? { displayName: standing.member.displayName, missedSince: standing.missedSince, issuedAt: standing.issuedAt } : null,
+        warnings: standingWarnings(c, all).map((w) => ({ displayName: w.member.displayName, missedSince: w.missedSince, issuedAt: w.issuedAt })),
         solo: c.solo === true,
         formerMembers: all.length - members.length,
         members: memberRows,
@@ -1209,7 +1227,7 @@ export const leaveChallenge = mutation({
       return null
     }
     await handOverIfCreator(ctx, challenge, rows, me)
-    await ctx.db.patch(me._id, { leftAt: now, leftReason: "left" })
+    await ctx.db.patch(me._id, { leftAt: now, leftReason: "left", warning: undefined })
     if (challenge.warning?.userId === userId) await ctx.db.patch(challenge._id, { warning: undefined })
     return null
   },
@@ -1299,6 +1317,8 @@ export const reopenChallenge = mutation({
       }
       span = closedSpanFor({ endedDate, actedOnEndedDate: acted, reopenedDate: reopenDay })
     }
+    // A reopen starts every member clean: no warning carries over from before the close.
+    for (const m of members) if (m.warning) await ctx.db.patch(m._id, { warning: undefined })
     await ctx.db.patch(challenge._id, {
       status: "active",
       endedReason: undefined,

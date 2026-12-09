@@ -136,10 +136,14 @@ function AdminBody() {
                     {r.solo && <span className="mt-1.5 block text-caption text-share-onSurfaceVariant">Solo</span>}
                   </td>
                   <td className="px-4 py-3 text-share-onSurface">
-                    {r.warning ? (
-                      <span className="text-share-tertiary">
-                        {r.warning.displayName}, missed since {formatShortDate(r.warning.missedSince)}
-                      </span>
+                    {r.warnings.length > 0 ? (
+                      <ul className="space-y-0.5">
+                        {r.warnings.map((w) => (
+                          <li key={`${w.displayName}-${w.issuedAt}`} className="text-share-tertiary">
+                            {w.displayName}, missed since {formatShortDate(w.missedSince)}
+                          </li>
+                        ))}
+                      </ul>
                     ) : (
                       <span className="text-share-onSurfaceVariant">None</span>
                     )}

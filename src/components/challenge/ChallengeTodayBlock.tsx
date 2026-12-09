@@ -205,7 +205,7 @@ function TodayChallengeRow({
       </div>
       {challenge.warning && (
         <WarningLine className="mt-1.5 text-caption">
-          {warningSentence(challenge.warning, entry.partner?.displayName ?? null, myDate, challenge.memberCount ?? 1 + row.others.length)}
+          {warningSentence(challenge.warning, entry.partner?.displayName ?? null, myDate, challenge.memberCount ?? 1 + row.others.length, challenge.planDeadline)}
         </WarningLine>
       )}
     </li>

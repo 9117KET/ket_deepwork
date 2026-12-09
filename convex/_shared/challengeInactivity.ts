@@ -8,19 +8,22 @@
  * A day is missed when the member's row for it has neither a lock-in nor a
  * check-in, or when there is no row at all (a member who never opens the
  * planner leaves no row, and that is the quietest day of all). Days before
- * the start, or before the member joined, are nobody's fault and never count.
+ * the start, before the day after the member joined, or up to a reopen are
+ * nobody's fault and never count.
  *
- * Three missed days in a row ⇒ warn (one email to each member). A fourth,
- * with the warning still on file ⇒ close: with two members or one the
- * challenge ends; with three or more the sweep drops that member alone and
- * the challenge runs on. Any act clears the warning; the
- * mutations do that at once, the sweep does it when it sees the run broken.
+ * One missed day ⇒ the member is warned (owner's rule, 7 Dec 2026). Three in
+ * a row, the warning still on file ⇒ the member is dropped and the others
+ * carry on; a member alone in the challenge closes it instead. Each member
+ * carries their own warning, so any number can be warned at once. Any act
+ * clears it; the mutations do that at once, the sweep does it when it sees
+ * the run broken. Nobody is judged before their plan deadline, or on a day
+ * they already acted: until then they may still check in for yesterday.
  */
 
 /** Missed days that raise the warning. */
-export const WARN_AFTER_DAYS = 3
-/** Missed days, warning on file, that close the challenge. */
-export const CLOSE_AFTER_DAYS = 4
+export const WARN_AFTER_DAYS = 1
+/** Missed days in a row, warning on file, that drop the member (or close a challenge they are alone in). */
+export const CLOSE_AFTER_DAYS = 3
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -50,16 +53,18 @@ export function countableDates(memberJoinedDate: string, startDate: string, toda
 
 /**
  * The first date a member can be judged on, before the start is applied:
- * the later of their join date and the day after the challenge's latest
- * reopen. A reopened challenge counts no day it spent closed, nor the reopen
- * day itself (part of it was spent closed, and the others may not have seen
- * the reopen yet), so its first warning comes after three full days of it
- * running and a close after four. Pass the result to `countableDates`.
+ * the later of the day after they joined and the day after the challenge's
+ * latest reopen. The join day never counts (someone who joins at 23:50 has
+ * had no day), and neither does a day spent closed or the reopen day itself
+ * (part of it was spent closed, and the others may not have seen the reopen
+ * yet). A member who joined before the start is judged from the start, which
+ * `countableDates` applies. Pass the result to `countableDates`.
  */
 export function inactivityFrom(memberJoinedDate: string, reopenedDate: string | undefined): string {
-  if (reopenedDate === undefined) return memberJoinedDate
+  const afterJoin = shiftIso(memberJoinedDate, 1)
+  if (reopenedDate === undefined) return afterJoin
   const afterReopen = shiftIso(reopenedDate, 1)
-  return afterReopen > memberJoinedDate ? afterReopen : memberJoinedDate
+  return afterReopen > afterJoin ? afterReopen : afterJoin
 }
 
 export interface InactivityRow {
@@ -86,35 +91,54 @@ export function missedRun(rows: InactivityRow[], dates: string[]): number {
 
 export type InactivityDecision = "warn" | "close" | "clear" | null
 
+/** A member's own warning: the first missed day it counted, and when it went out. */
+export interface MemberWarning {
+  missedSince: string
+  issuedAt?: number
+}
+
 /**
- * What the sweep does about one member.
+ * What the sweep does about one member, from their own warning.
  *
- * - No warning on file and `missed` ≥ 3 ⇒ "warn".
- * - A warning on file for this member: `missed` < 3 ⇒ "clear" (the run was
- *   broken); `missed` ≥ 4 ⇒ "close", but only once a full day has passed
- *   since the three days the warning counted (`missedSince` is the first of
- *   them, `lastDate` the newest countable date). Without that, a member seen
- *   for the first time with four missed days would be warned and closed in
- *   two sweeps fifteen minutes apart, with no day to answer the warning.
- * - A warning on file for the *other* member: nothing; one warning at a time.
+ * - No warning and `missed` ≥ 1 ⇒ "warn".
+ * - Warned: `missed` < 1 ⇒ "clear" (the run was broken); `missed` ≥ 3 ⇒
+ *   "close", but only once two full days have passed since the warning's
+ *   day (`missedSince`, `lastDate` the newest countable date). Without that,
+ *   a member seen for the first time with a long run would be warned and
+ *   dropped in two sweeps fifteen minutes apart, with no day to answer.
  */
 export function inactivityDecision(args: {
   missed: number
-  warning: { userId: string; missedSince: string } | null | undefined
-  userId: string
-  /** The newest countable date (normally yesterday). Omitted, a warning on file closes at four. */
+  warning: MemberWarning | null | undefined
+  /** The newest countable date (normally yesterday). Omitted, a warning on file closes at three. */
   lastDate?: string
 }): InactivityDecision {
-  const { missed, warning, userId } = args
+  const { missed, warning } = args
   if (!warning) return missed >= WARN_AFTER_DAYS ? "warn" : null
-  if (warning.userId !== userId) return null
   if (missed < WARN_AFTER_DAYS) return "clear"
   if (missed < CLOSE_AFTER_DAYS) return null
   if (args.lastDate !== undefined && daysBetween(warning.missedSince, args.lastDate) < CLOSE_AFTER_DAYS - 1) return null
   return "close"
 }
 
-/** The first of the three missed days a new warning counts: two days before the newest countable date. */
+/** The first missed day a new warning counts: with a one-day rule, the newest countable date. */
 export function warningMissedSince(dates: string[]): string {
   return dates[dates.length - WARN_AFTER_DAYS] ?? dates[0] ?? ""
+}
+
+/** "HH:MM" as minutes after midnight. */
+function minutesOf(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number)
+  return (h ?? 0) * 60 + (m ?? 0)
+}
+
+/**
+ * May the sweep warn or drop this member now? Not before their plan deadline
+ * on their own clock (until then they may still check in for yesterday), and
+ * not on a day they already locked in or checked in: an act today means they
+ * are here, whatever the days before say. A "clear" is always allowed.
+ */
+export function inactivityJudgeable(args: { localMinutes: number; planDeadline: string; actedToday: boolean }): boolean {
+  if (args.actedToday) return false
+  return args.localMinutes >= minutesOf(args.planDeadline)
 }

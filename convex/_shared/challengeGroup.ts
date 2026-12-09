@@ -26,8 +26,14 @@ export const MEMBER_ROW_BOUND = 64
 export const MAX_CLOSED_SPANS = 20
 /** A reopened season runs at most this many days, counted from the reopen day. */
 export const MAX_REOPEN_SPAN_DAYS = 366
-/** With this many active members or more, a quiet member drops out alone instead of closing the challenge. */
-export const GROUP_DROP_MIN_MEMBERS = 3
+/**
+ * With this many active members or more, a quiet member drops out alone and
+ * the others carry on; a member alone in the challenge closes it instead.
+ * Two since 9 Dec 2026 (owner): the one left continues and may invite again.
+ */
+export const DROP_MIN_MEMBERS = 2
+/** With this many active members or more the challenge is a group: "the group" in emails, and the warning email goes to the quiet member only. */
+export const GROUP_MIN_MEMBERS = 3
 
 const DAY_MS = 24 * 60 * 60 * 1000
 

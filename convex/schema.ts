@@ -12,6 +12,7 @@ import {
   remindersSentValidator,
   summaryValidator,
   warningValidator,
+  memberWarningValidator,
 } from "./_shared/challengeValidators"
 
 export default defineSchema({
@@ -229,6 +230,13 @@ export default defineSchema({
      */
     leftAt: v.optional(v.number()),
     leftReason: v.optional(leftReasonValidator),
+    /**
+     * This member's own inactivity warning (one missed day). Set and cleared
+     * by the sweep, cleared by their next act, on leave and on reopen. Each
+     * member carries their own, so several can be warned at once; the old
+     * single slot `challenges.warning` is no longer written.
+     */
+    warning: v.optional(memberWarningValidator),
   })
     .index("by_user", ["userId"])
     .index("by_challenge", ["challengeId"])

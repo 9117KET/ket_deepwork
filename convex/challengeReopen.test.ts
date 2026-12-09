@@ -308,29 +308,30 @@ describe('editing the dates of a reopened season', () => {
 // ─── 19, 20: the closed stretch counts for nobody ─────────────────────────────
 
 describe('after a reopen', () => {
-  test('the sweep at once and on the next three days neither warns nor closes; a full quiet run after the reopen day warns', async () => {
+  test('the sweep on the reopen day and the day after neither warns nor closes; a quiet full day after the reopen day warns', async () => {
     const t = convexTest(schema, modules)
     vi.setSystemTime(at('2026-10-18', '12:00', BERLIN))
     const { users, challengeId } = await group(t)
     const [kin] = users as [User, User]
+    // A warning standing at the close does not survive the reopen.
+    const kinRow = (await t.run(async (ctx) => ctx.db.query('challengeMembers').collect())).find((m) => m.userId === kin.id)!
+    await t.run(async (ctx) => ctx.db.patch(kinRow._id, { warning: { missedSince: '2026-10-19', issuedAt: 1 } }))
     await t.mutation(internal.challengesInternal.endChallenge, { challengeId })
 
     // Three weeks closed with no row at all, then a reopen on 10 Nov.
     vi.setSystemTime(at('2026-11-10', '12:00', BERLIN))
     await kin.as.mutation(api.challenges.reopenChallenge, { challengeId })
+    const warned = async () => (await t.run(async (ctx) => ctx.db.query('challengeMembers').collect())).filter((m) => m.warning !== undefined)
+    expect(await warned()).toEqual([])
     const sweep = (nowMs: number) => t.mutation(internal.challengesInternal.claimDueReminders, { nowMs })
     const kinds = (due: Array<{ kind: string }>) => due.map((d) => d.kind).filter((k) => k !== 'plan' && k !== 'checkin')
 
     expect(kinds(await sweep(at('2026-11-10', '12:15', BERLIN)))).toEqual([])
-    for (const date of ['2026-11-11', '2026-11-12', '2026-11-13']) {
-      expect(kinds(await sweep(at(date, '08:00', NY)))).toEqual([])
-      const row = await challengeRow(t, challengeId)
-      expect(row.status).toBe('active')
-      expect(row.warning).toBeUndefined()
-    }
-    // 11, 12 and 13 Nov are three full quiet days after the reopen day: the usual warning.
-    expect(kinds(await sweep(at('2026-11-14', '08:00', NY)))).toEqual(['warning', 'warning'])
-    expect((await challengeRow(t, challengeId)).warning).toBeDefined()
+    expect(kinds(await sweep(at('2026-11-11', '12:00', NY)))).toEqual([])
+    expect((await challengeRow(t, challengeId)).status).toBe('active')
+    // 11 Nov is the first full quiet day after the reopen day: both are warned on the 12th.
+    expect(kinds(await sweep(at('2026-11-12', '12:00', NY))).filter((k) => k === 'warning').length).toBeGreaterThan(0)
+    expect(await warned()).toHaveLength(2)
   })
 
   test('closedSpans records the stretch; a reopen the day it ended records none; challengeView returns both fields', async () => {

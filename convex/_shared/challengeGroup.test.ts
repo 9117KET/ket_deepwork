@@ -116,17 +116,13 @@ describe('check-in deadline in words', () => {
 })
 
 describe('inactivity after a reopen', () => {
-  test('no day up to and including the reopen day counts', () => {
+  test('no day up to and including the reopen day counts, nor the join day', () => {
     expect(inactivityFrom('2026-10-01', '2026-11-10')).toBe('2026-11-11')
-    expect(inactivityFrom('2026-11-12', '2026-11-10')).toBe('2026-11-12')
-    expect(inactivityFrom('2026-10-01', undefined)).toBe('2026-10-01')
-    // Reopened on the 10th: on the 11th nothing counts; on the 14th, three days; on the 15th, four.
-    expect(countableDates(inactivityFrom('2026-10-01', '2026-11-10'), '2026-10-01', '2026-11-11', 4)).toEqual([])
-    expect(countableDates(inactivityFrom('2026-10-01', '2026-11-10'), '2026-10-01', '2026-11-14', 4)).toEqual([
-      '2026-11-11',
-      '2026-11-12',
-      '2026-11-13',
-    ])
-    expect(countableDates(inactivityFrom('2026-10-01', '2026-11-10'), '2026-10-01', '2026-11-15', 4)).toHaveLength(4)
+    expect(inactivityFrom('2026-11-12', '2026-11-10')).toBe('2026-11-13')
+    expect(inactivityFrom('2026-10-01', undefined)).toBe('2026-10-02')
+    // Reopened on the 10th: on the 11th nothing counts; on the 12th, one day; on the 14th, three.
+    expect(countableDates(inactivityFrom('2026-10-01', '2026-11-10'), '2026-10-01', '2026-11-11', 3)).toEqual([])
+    expect(countableDates(inactivityFrom('2026-10-01', '2026-11-10'), '2026-10-01', '2026-11-12', 3)).toEqual(['2026-11-11'])
+    expect(countableDates(inactivityFrom('2026-10-01', '2026-11-10'), '2026-10-01', '2026-11-14', 3)).toHaveLength(3)
   })
 })

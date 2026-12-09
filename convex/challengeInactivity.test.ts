@@ -1,9 +1,9 @@
 /**
  * convex/challengeInactivity.test.ts
  *
- * The sweep's inactivity rule end to end, against a mocked nodemailer: three
- * full local days without a lock-in or check-in warn both members, an act
- * clears it, a fourth closes the challenge. Also: one plan email for a
+ * The sweep's inactivity rule end to end, against a mocked nodemailer: one
+ * full quiet local day warns (past the plan deadline), an act clears it,
+ * three in a row drop the member (a solo challenge closes). Also: one plan email for a
  * member who owes the same lock-in in two challenges.
  * Run with: npm run test:convex
  */
@@ -97,67 +97,82 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('inactivity', () => {
-  test('three quiet days warn both members; a lock-in the next day clears it', async () => {
+const memberOf = async (t: T, userId: string) =>
+  (await t.run(async (ctx) => ctx.db.query('challengeMembers').collect())).find((m) => m.userId === userId)!
+
+const subjects = (mails: Mail[]) => mails.map((m) => m.subject)
+const warnings = (mails: Mail[]) => mails.filter((m) => m.subject === 'A missed day in Q4 push')
+
+describe('inactivity: warn after 1 missed day, drop after 3', () => {
+  test('one quiet day warns both members of a pair, past the plan deadline only; the warned member still gets reminders; an act clears it and is not re-warned', async () => {
     const t = convexTest(schema, modules)
     const { kin, sam, challengeId } = await pair(t)
-    await kinActsThrough(t, challengeId, kin.id, 21)
+    await kinActsThrough(t, challengeId, kin.id, 24)
     const link = `${SITE}/challenge/${challengeId}`
 
-    // 08:00 New York on the 21st: Sam's 18th, 19th and 20th have no row at all.
-    const mails = await sweepAt(t, at('2026-10-21', '08:00', NY))
-    expect(mails.map((m) => m.to).sort()).toEqual(['kin@example.com', 'sam@example.com'])
-    expect(mails.every((m) => m.subject === 'Three days without a lock-in or check-in — Q4 push')).toBe(true)
-    const toKin = mails.find((m) => m.to === 'kin@example.com')!
-    expect(words(toKin.text)).toBe(
-      words(
-        `Hi Kin, Sam has not locked in a plan or checked in for 3 days in "Q4 push". If that stays the same through tomorrow, the challenge closes on its own and the reminders stop. One lock-in or check-in keeps it open. ${link}`,
-      ),
-    )
-    const toSam = mails.find((m) => m.to === 'sam@example.com')!
-    expect(words(toSam.text)).toBe(
-      words(
-        `Hi Sam, you have not locked in a plan or checked in for 3 days in "Q4 push". If you lock in or check in today, it stays open. ${link}`,
-      ),
-    )
-    expect((await challengeRow(t)).warning).toEqual({ userId: sam.id, missedSince: '2026-10-18', issuedAt: at('2026-10-21', '08:00', NY) })
+    // Sam joined on the 18th, which never counts; the 19th is the first day judged.
+    expect(warnings(await sweepAt(t, at('2026-10-19', '11:00', NY)))).toEqual([])
+    // 08:00 New York on the 20th: the 19th was quiet, but the plan deadline (10:00) has not passed.
+    expect(await sweepAt(t, at('2026-10-20', '08:00', NY))).toEqual([])
+    expect((await memberOf(t, sam.id)).warning).toBeUndefined()
 
-    // Each member sees the warning as "me" or "not me", never a user id.
-    const samView = (await sam.as.query(api.challenges.myChallenges, {}))[0]!.challenge
-    const kinView = (await kin.as.query(api.challenges.myChallenges, {}))[0]!.challenge
-    // The warning names the warned member by key and display name (added for groups), never by user id.
-    expect(samView.warning).toEqual({
+    const mails = await sweepAt(t, at('2026-10-20', '10:05', NY))
+    const warned = warnings(mails)
+    expect(warned.map((m) => m.to).sort()).toEqual(['kin@example.com', 'sam@example.com'])
+    expect(words(warned.find((m) => m.to === 'sam@example.com')!.text)).toBe(
+      words(
+        `Hi Sam, You did not lock in a plan or check in yesterday in "Q4 push". Lock in or check in today or tomorrow and you stay in. After 3 quiet days in a row you drop out, and the others carry on. ${link}`,
+      ),
+    )
+    expect(words(warned.find((m) => m.to === 'kin@example.com')!.text)).toBe(
+      words(
+        `Hi Kin, Sam did not lock in a plan or check in yesterday in "Q4 push". If Sam stays quiet today and tomorrow, Sam drops out and you carry on. A nudge from the challenge page may help. ${link}`,
+      ),
+    )
+    // The warned member still gets the plan reminder in the same pass.
+    expect(mails.some((m) => m.to === 'sam@example.com' && m.subject.startsWith("Lock in today's plan"))).toBe(true)
+    expect((await memberOf(t, sam.id)).warning).toEqual({ missedSince: '2026-10-19', issuedAt: at('2026-10-20', '10:05', NY) })
+    expect((await challengeRow(t)).warning).toBeUndefined()
+
+    // Each member sees it as "me" or "not me", never a user id; `warnings` lists it too.
+    const samEntry = (await sam.as.query(api.challenges.myChallenges, {}))[0]!
+    expect(samEntry.challenge.warning).toEqual({
       forMe: true,
-      missedSince: '2026-10-18',
-      issuedAt: at('2026-10-21', '08:00', NY),
-      memberKey: (await sam.as.query(api.challenges.myChallenges, {}))[0]!.me.key,
+      missedSince: '2026-10-19',
+      issuedAt: at('2026-10-20', '10:05', NY),
+      memberKey: samEntry.me.key,
       displayName: 'Sam',
     })
+    const kinView = (await kin.as.query(api.challenges.myChallenges, {}))[0]!.challenge
     expect(kinView.warning?.forMe).toBe(false)
+    expect(kinView.warnings).toHaveLength(1)
     expect(JSON.stringify(kinView)).not.toContain(sam.id)
 
-    // The next sweep does not warn again; past Sam's plan deadline, no plan reminder either.
-    expect(await sweepAt(t, at('2026-10-21', '08:15', NY))).toEqual([])
-    expect(await sweepAt(t, at('2026-10-21', '11:00', NY))).toEqual([])
-    expect(await sweepAt(t, at('2026-10-21', '13:05', NY))).toEqual([])
+    // No second warning; the next plan reminder still comes two hours on.
+    expect(warnings(await sweepAt(t, at('2026-10-20', '10:20', NY)))).toEqual([])
+    expect(subjects(await sweepAt(t, at('2026-10-20', '12:10', NY)))).toEqual(["Lock in today's plan — Q4 push"])
 
-    // Sam locks in on the 22nd: the warning goes in the same mutation.
-    vi.setSystemTime(at('2026-10-22', '07:00', NY))
-    await sam.as.mutation(api.challenges.lockInPlan, { date: '2026-10-22', summary: { ...emptySummary(), tasksTotal: 1 } })
-    expect((await challengeRow(t)).warning).toBeUndefined()
-    expect((await challengeRow(t)).status).toBe('active')
+    // Sam locks in on the 21st: the warning goes in the same mutation, and the sweep
+    // does not warn again for the quiet 20th, because Sam acted today.
+    vi.setSystemTime(at('2026-10-21', '07:00', NY))
+    await sam.as.mutation(api.challenges.lockInPlan, { date: '2026-10-21', summary: { ...emptySummary(), tasksTotal: 1 } })
+    expect((await memberOf(t, sam.id)).warning).toBeUndefined()
+    expect(warnings(await sweepAt(t, at('2026-10-21', '10:30', NY)))).toEqual([])
+    expect((await memberOf(t, sam.id)).warning).toBeUndefined()
+    // The 21st was a day with an act, so the 22nd starts clean too.
+    expect(warnings(await sweepAt(t, at('2026-10-22', '10:30', NY)))).toEqual([])
   })
 
-  test('without an act, the sweep on the fifth day closes it, one closed email each', async () => {
+  test('three quiet days in a row drop the quiet member of a pair; the other carries on alone', async () => {
     const t = convexTest(schema, modules)
     const { kin, sam, challengeId } = await pair(t)
-    await kinActsThrough(t, challengeId, kin.id, 22)
+    await kinActsThrough(t, challengeId, kin.id, 24)
     // An empty row (a planner sync, a nudge) counts as a missed day like no row at all.
     await t.run(async (ctx) => {
       await ctx.db.insert('challengeDays', {
         challengeId,
         userId: sam.id,
-        date: '2026-10-19',
+        date: '2026-10-20',
         summary: emptySummary(),
         summaryUpdatedAt: 0,
         dontsBroken: [],
@@ -165,44 +180,97 @@ describe('inactivity', () => {
       })
     })
 
-    expect((await sweepAt(t, at('2026-10-21', '08:00', NY))).map((m) => m.subject)).toEqual([
-      'Three days without a lock-in or check-in — Q4 push',
-      'Three days without a lock-in or check-in — Q4 push',
-    ])
-    // Through the 21st Sam is warned, so the plan reminders stay away.
-    for (const hhmm of ['10:05', '12:10', '14:15', '21:40']) {
-      expect(await sweepAt(t, at('2026-10-21', hhmm, NY))).toEqual([])
-    }
+    expect(warnings(await sweepAt(t, at('2026-10-20', '10:05', NY)))).toHaveLength(2)
+    // Two quiet days: still only warned.
+    expect(warnings(await sweepAt(t, at('2026-10-21', '10:05', NY)))).toEqual([])
+    expect((await challengeRow(t)).status).toBe('active')
+    // Before the deadline on the 22nd nothing happens, even with three quiet days behind.
+    expect(await sweepAt(t, at('2026-10-22', '08:00', NY))).toEqual([])
 
-    // 08:00 New York on the 22nd: the 18th to the 21st are four quiet days.
-    const mails = await sweepAt(t, at('2026-10-22', '08:00', NY))
-    expect(mails.map((m) => m.to).sort()).toEqual(['kin@example.com', 'sam@example.com'])
-    expect(mails.every((m) => m.subject === 'Q4 push has closed')).toBe(true)
-    const link = `${SITE}/challenge/${challengeId}`
-    expect(words(mails.find((m) => m.to === 'kin@example.com')!.text)).toBe(
-      words(
-        `Hi Kin, "Q4 push" closed after 4 days without a lock-in or check-in from Sam. The season stays readable at ${link}. You can start a new one any time.`,
-      ),
-    )
+    const mails = await sweepAt(t, at('2026-10-22', '10:05', NY))
+    expect(mails.find((m) => m.to === 'sam@example.com')!.subject).toBe('You are out of Q4 push for now')
+    expect(mails.find((m) => m.to === 'kin@example.com')!.subject).toBe('Sam has dropped out of Q4 push')
+    // A pair: the copy says "your partner" and tells the one who stays they can invite again.
+    expect(mails.find((m) => m.to === 'sam@example.com')!.text).toMatch(/Your partner carries on\. Everything you recorded is kept: ask them for an invite link/)
+    expect(mails.find((m) => m.to === 'kin@example.com')!.text).toMatch(/You carry on alone, and you can invite someone new from the challenge page\./)
     const row = await challengeRow(t)
-    expect(row).toMatchObject({ status: 'ended', endedReason: 'inactive', endedAt: at('2026-10-22', '08:00', NY) })
-    expect(row.warning).toMatchObject({ userId: sam.id, missedSince: '2026-10-18' })
-
-    // Closed means quiet: nothing more, not even Kin's own plan reminder.
-    expect(await sweepAt(t, at('2026-10-22', '10:05', NY))).toEqual([])
-    const kinSees = (await kin.as.query(api.challenges.myChallenges, {}))[0]!.challenge
-    expect(kinSees).toMatchObject({ status: 'ended', endedReason: 'inactive' })
+    expect(row.status).toBe('active')
+    expect(await memberOf(t, sam.id)).toMatchObject({ leftAt: at('2026-10-22', '10:05', NY), leftReason: 'inactive' })
+    expect((await memberOf(t, sam.id)).warning).toBeUndefined()
+    const kinEntry = (await kin.as.query(api.challenges.myChallenges, {}))[0]!
+    expect(kinEntry.challenge).toMatchObject({ status: 'active', memberCount: 1, warning: null, warnings: [] })
+    expect(await sam.as.query(api.challenges.myChallenges, {})).toEqual([])
   })
 
-  test('a quiet member seen first with a four-day run is warned, then given a day', async () => {
+  test('both members of a pair quiet: the challenge closes for both, nobody is dropped, so each can still read and reopen it', async () => {
     const t = convexTest(schema, modules)
-    const { kin, challengeId } = await pair(t)
-    await kinActsThrough(t, challengeId, kin.id, 23)
-    // First sweep on the 23rd: Sam's 19th to 22nd are all quiet. Warn, do not close.
-    expect((await sweepAt(t, at('2026-10-23', '08:00', NY))).map((m) => m.subject)[0]).toMatch(/^Three days/)
-    expect(await sweepAt(t, at('2026-10-23', '08:15', NY))).toEqual([])
-    expect((await challengeRow(t)).status).toBe('active')
-    expect((await sweepAt(t, at('2026-10-24', '08:00', NY))).map((m) => m.subject)[0]).toBe('Q4 push has closed')
+    const { kin, sam } = await pair(t)
+    // Kin is in New York too here, so both are judged in the same sweep.
+    await t.run(async (ctx) => {
+      for (const m of await ctx.db.query('challengeMembers').collect()) await ctx.db.patch(m._id, { timezone: NY })
+    })
+    expect(warnings(await sweepAt(t, at('2026-10-20', '10:05', NY)))).toHaveLength(4)
+    const mails = await sweepAt(t, at('2026-10-22', '10:05', NY))
+    expect(subjects(mails)).toEqual(['Q4 push has closed', 'Q4 push has closed'])
+    expect(await challengeRow(t)).toMatchObject({ status: 'ended', endedReason: 'inactive', createdBy: kin.id })
+    const rows = await t.run(async (ctx) => ctx.db.query('challengeMembers').collect())
+    expect(rows.every((m) => m.leftAt === undefined)).toBe(true)
+    expect((await sam.as.query(api.challenges.myChallenges, {}))[0]!.challenge.status).toBe('ended')
+    expect((await kin.as.query(api.challenges.myChallenges, {}))[0]!.challenge.status).toBe('ended')
+  })
+
+  test('a solo challenge closes after three quiet days; the closed email speaks to its one member', async () => {
+    const t = convexTest(schema, modules)
+    vi.setSystemTime(at('2026-10-18', '12:00', BERLIN))
+    const kin = await signUp(t, 'kin@example.com')
+    const { challengeId } = await kin.as.mutation(api.challenges.createChallenge, { ...setup, solo: true, timezone: BERLIN, displayName: 'Kin' })
+    const link = `${SITE}/challenge/${challengeId}`
+
+    const warned = warnings(await sweepAt(t, at('2026-10-20', '10:05', BERLIN)))
+    expect(warned.map((m) => m.to)).toEqual(['kin@example.com'])
+    expect(warned[0]!.text).toMatch(/Lock in or check in today or tomorrow and it stays open\. After 3 quiet days in a row it closes\./)
+    expect(warnings(await sweepAt(t, at('2026-10-21', '10:05', BERLIN)))).toEqual([])
+
+    const mails = await sweepAt(t, at('2026-10-22', '10:05', BERLIN))
+    expect(subjects(mails)).toEqual(['Q4 push has closed'])
+    expect(words(mails[0]!.text)).toBe(
+      words(`Hi Kin, "Q4 push" closed after 3 days without a lock-in or check-in. The season stays readable at ${link}, and you can reopen it or start a new one any time.`),
+    )
+    expect(await challengeRow(t)).toMatchObject({ status: 'ended', endedReason: 'inactive', endedAt: at('2026-10-22', '10:05', BERLIN) })
+    // Closed means quiet: nothing more.
+    expect(await sweepAt(t, at('2026-10-22', '12:10', BERLIN))).toEqual([])
+  })
+
+  test('a quiet member seen first with a long run is warned, then given two days', async () => {
+    const t = convexTest(schema, modules)
+    const { kin, sam, challengeId } = await pair(t)
+    await kinActsThrough(t, challengeId, kin.id, 26)
+    // First sweep on the 23rd: Sam's 19th to 22nd are all quiet. Warn for yesterday, do not drop.
+    expect(warnings(await sweepAt(t, at('2026-10-23', '10:05', NY)))).toHaveLength(2)
+    expect((await memberOf(t, sam.id)).warning?.missedSince).toBe('2026-10-22')
+    expect((await memberOf(t, sam.id)).leftAt).toBeUndefined()
+    await sweepAt(t, at('2026-10-24', '10:05', NY))
+    expect((await memberOf(t, sam.id)).leftAt).toBeUndefined()
+    const mails = await sweepAt(t, at('2026-10-25', '10:05', NY))
+    expect(subjects(mails)).toContain('Sam has dropped out of Q4 push')
+  })
+
+  test('a warning in the old single slot moves onto the member with two fresh days; it never drops on the spot', async () => {
+    const t = convexTest(schema, modules)
+    const { kin, sam, challengeId } = await pair(t)
+    await kinActsThrough(t, challengeId, kin.id, 26)
+    await t.run(async (ctx) => ctx.db.patch(challengeId, { warning: { userId: sam.id, missedSince: '2026-10-15', issuedAt: 7 } }))
+    // Visible at once in the view, before any sweep moved it.
+    expect((await kin.as.query(api.challenges.myChallenges, {}))[0]!.challenge.warnings).toHaveLength(1)
+
+    // 21 Oct: Sam has three quiet days (19th to 21st not yet; 19th and 20th) — moved, not dropped, no new email.
+    expect(warnings(await sweepAt(t, at('2026-10-21', '10:05', NY)))).toEqual([])
+    expect((await challengeRow(t)).warning).toBeUndefined()
+    expect((await memberOf(t, sam.id)).warning).toEqual({ missedSince: '2026-10-20', issuedAt: 7 })
+    await sweepAt(t, at('2026-10-22', '10:05', NY))
+    expect((await memberOf(t, sam.id)).leftAt).toBeUndefined()
+    await sweepAt(t, at('2026-10-23', '10:05', NY))
+    expect(await memberOf(t, sam.id)).toMatchObject({ leftReason: 'inactive' })
   })
 })
 

@@ -43,7 +43,7 @@ import { CalendarDays, Check, ChevronLeft, Pencil, X } from 'lucide-react'
 import { buildShareText, challengeDates, formatShortDate, memberSeason, seasonCompletion, type ChallengeSummary } from '../../domain/challenge'
 import { activeCommitments, goalItemsOf, resolveDontTexts, type Commitment } from '../../domain/challengeCommitments'
 import { countdownLine, countdownState, daysLeftHeadline, localDeadlineMs } from '../../domain/challengeCountdown'
-import { FULL_DAY_SENTENCE, NEEDS_TASK_HINT, endedSentence, seasonDatesError, seasonDeadlinesError, warningSentence, type SeasonDateField, type SeasonDateFieldError } from '../../domain/challengeList'
+import { FULL_DAY_SENTENCE, NEEDS_TASK_HINT, endedSentence, seasonDatesError, seasonDeadlinesError, warningSentence, warningsOf, type ChallengeWarningView, type SeasonDateField, type SeasonDateFieldError } from '../../domain/challengeList'
 import {
   countedDates,
   deleteAudience,
@@ -216,10 +216,18 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
   }
 
   const token = inviteToken ?? info.invite?.token ?? null
-  // The warning belongs on the warned member's row; one about you, or about someone no longer listed, is the banner.
-  const warnedKey = challenge.warning && !challenge.warning.forMe ? (challenge.warning.memberKey ?? partner?.key ?? null) : null
-  const warningOnRow = warnedKey !== null && others.some((o) => o.member.key === warnedKey)
-  const warningText = challenge.warning ? warningSentence(challenge.warning, partner?.displayName ?? null, myDate, memberCount) : null
+  // Each warning belongs on the warned member's row; one about you, or about someone no longer listed, is the banner.
+  const rowWarnings = new Map<string, string>()
+  let bannerWarning: ChallengeWarningView | null = null
+  for (const w of warningsOf(challenge)) {
+    const key = w.forMe ? null : (w.memberKey ?? partner?.key ?? null)
+    if (key !== null && others.some((o) => o.member.key === key)) {
+      rowWarnings.set(key, warningSentence(w, partner?.displayName ?? null, myDate, memberCount, challenge.planDeadline))
+    } else if (!bannerWarning || w.forMe) {
+      bannerWarning = w
+    }
+  }
+  const warningText = bannerWarning ? warningSentence(bannerWarning, partner?.displayName ?? null, myDate, memberCount, challenge.planDeadline) : null
 
   const lock = async () => {
     if (!summary) return
@@ -393,7 +401,7 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
           )}
         </header>
 
-        {!readOnly && warningText && !warningOnRow && (
+        {!readOnly && warningText && (
           <div role="status" className="mt-4 rounded-xl border border-share-tertiary/50 px-4 py-3">
             <WarningLine className="text-sm">{warningText}</WarningLine>
           </div>
@@ -479,7 +487,7 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
                       goals={o.goals}
                       donts={o.member.donts}
                       caption={o.date !== myDate ? formatDayLabel(o.date) : undefined}
-                      warning={warningOnRow && o.member.key === warnedKey ? warningText : null}
+                      warning={rowWarnings.get(o.member.key) ?? null}
                       actions={
                         running && (
                           <>

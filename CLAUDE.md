@@ -397,7 +397,7 @@ carry `code: "nudgeRule"`, which the card shows as a quiet status. Only
 **Tables** (`convex/schema.ts`, validators shared via
 `convex/_shared/challengeValidators.ts` so arg and table cannot drift):
 `challenges` (span, local deadlines, `status` — the cron's one switch, with
-`endedReason` and `endedAt` once it ends, and an inactivity `warning` while
+`endedReason` and `endedAt` once it ends, and a legacy inactivity `warning` while
 active), `challengeMembers` (one per user per challenge, indexed
 `by_user_challenge`, with an IANA `timezone` refreshed on every sync, because
 members are in different zones, the member's own `goals` and `donts`,
@@ -426,23 +426,34 @@ read and reopen it. A warning naming the leaver is cleared. `"creatorLeft"`
 is no longer written; old rows with it stay valid. Season end is
 `"seasonOver"`, `endChallenge` by hand is `"manual"`.
 
-**Inactivity closes a pair, drops one from a group.** The sweep judges each
-active member on their own clock over full local days only (yesterday
-backwards, never today), from the latest of the start, their join date and
-the day after the latest reopen. A day with no lock-in and no check-in is
-missed, and a day with no row at all counts the same. Three missed days in a
-row put a `warning` on the challenge and email every member; the warned
-member gets no plan or check-in reminder while it stands. Their next lock-in
-or check-in clears it in the same mutation. A fourth missed day, a full day
-after the warning: with two members or one it closes the challenge
-(`"inactive"`) and emails both; with three or more it drops that member
-alone (`leftAt`, `leftReason: "inactive"`, the creator role handed over if it
-was theirs), clears the warning, emails every member including the dropped
-one ("dropped": an invite link brings them back with everything kept), and
-the challenge runs on. One warning at a time: a second quiet member is not
-warned until the first is resolved (known limit). The rules are pure in
-`convex/_shared/challengeInactivity.ts` (`countableDates`, `inactivityFrom`,
-`missedRun`, `inactivityDecision`).
+**Inactivity: warn after 1 missed day, drop after 3** (owner's rule of 7 Dec
+2026; pairs drop the quiet member too since 9 Dec 2026). The sweep judges each active member on their own clock over full
+local days only (yesterday backwards, never today), from the latest of the
+start, the day after they joined (the join day never counts) and the day
+after the latest reopen. A day with no lock-in and no check-in is missed, and
+a day with no row at all counts the same. Nobody is warned or dropped before
+their plan deadline, or on a day they already acted (until then they may
+still check in for yesterday). One missed day puts a `warning` on **the
+member's own row** (`challengeMembers.warning`), so any number can be warned
+at once. The quiet member gets an email, and so does the partner in a
+two-person challenge; a group of three or more sees it in the app only
+(`challengeView.warnings` lists every warned member; `warning` is one of
+them, the viewer's own first, for older clients). A warned member keeps
+getting plan and check-in reminders, and their next lock-in or check-in
+clears the warning in the same mutation. Three missed days in a row, at
+least two full days after the warning's day, drop the member from any
+challenge with two or more active members (`DROP_MIN_MEMBERS`): `leftAt`,
+`leftReason: "inactive"`, the creator role handed over if it was theirs, a
+"dropped" email to everyone (an invite link brings them back with everything
+kept), and the others carry on; a pair becomes one member who can invite
+again. A member alone in a challenge closes it (`"inactive"`), and so does a pass
+in which everyone left would be dropped: the sweep judges every member before
+it acts, so nobody becomes a former member of a challenge that then ends. A reopen
+clears every member's warning. `challenges.warning` is the legacy single
+slot, no longer written; the next sweep moves one onto the member's row with
+two fresh days. The rules are pure in `convex/_shared/challengeInactivity.ts`
+(`countableDates`, `inactivityFrom`, `missedRun`, `inactivityDecision`,
+`inactivityJudgeable`).
 
 **Reopening.** `reopenChallenge({ challengeId, endDate? })`: the creator (the
 current `createdBy`, an active member) reopens an ended challenge with
@@ -574,7 +585,7 @@ the ended and warning sentences, the Today pill) are pure in
   in a group your mark and "3 of 5 others locked in", a "Warning" badge),
   then ended ones with the sentence for how they ended ("Ended 3 Nov · Kin
   left" for a legacy `creatorLeft`, "Ended 3 Nov · everyone left", "Closed 3
-  Nov after 4 days without a lock-in or check-in", "Season over", "Ended by
+  Nov after several days without a lock-in or check-in", "Season over", "Ended by
   hand"). "New challenge" and "Join with a link" (inline). With none, an
   invitation. No redirect with one.
 - `/challenge/new` (`ChallengeCreatePage`): two steps. Name, "With others"
