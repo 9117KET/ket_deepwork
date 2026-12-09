@@ -22,6 +22,12 @@ interface AuthContextValue {
   signUp: (params: { email: string; password: string }) => Promise<Error | null>
   signIn: (params: { email: string; password: string }) => Promise<Error | null>
   signOut: () => Promise<Error | null>
+  /** Leaves the page for Google; comes back to `redirectTo` (a path on this site) signed in. */
+  signInWithGoogle: (redirectTo: string) => Promise<Error | null>
+  /** Mails a reset code. Resolves null whether or not the address has an account. */
+  requestPasswordReset: (email: string) => Promise<Error | null>
+  /** Sets the new password with the mailed code and signs in. */
+  confirmPasswordReset: (params: { email: string; code: string; newPassword: string }) => Promise<Error | null>
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
@@ -30,7 +36,9 @@ function friendlyAuthError(e: unknown): Error {
   // The server's own sentence for a refused sign-up address ("Enter one valid email address").
   if (e instanceof ConvexError) {
     const data = e.data as { message?: unknown } | undefined
-    if (typeof data?.message === "string") return new Error(`${data.message}.`)
+    if (typeof data?.message === "string") {
+      return new Error(/[.!?]$/.test(data.message) ? data.message : `${data.message}.`)
+    }
   }
   const msg = e instanceof Error ? e.message : String(e)
   if (msg.includes("InvalidAccountId")) return new Error("No account found with that email address.")
@@ -111,9 +119,67 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [convexSignOut, userId])
 
+  const signInWithGoogle = useCallback(
+    async (redirectTo: string) => {
+      try {
+        // Convex Auth navigates the window to Google itself.
+        await convexSignIn("google", { redirectTo })
+        return null
+      } catch {
+        return new Error("Google sign-in could not start. Check your connection and try again.")
+      }
+    },
+    [convexSignIn],
+  )
+
+  const requestPasswordReset = useCallback(
+    async (email: string) => {
+      // The server answers an address with no account exactly like one with an
+      // account (`convex/passwordReset.ts`), and tries both spellings itself, so
+      // anything thrown here is a real failure or a limit, never "no account".
+      try {
+        await convexSignIn("password", { email: email.trim(), flow: "reset" })
+        return null
+      } catch (e) {
+        if (e instanceof ConvexError) {
+          const data = e.data as { message?: unknown } | undefined
+          if (typeof data?.message === "string") return new Error(data.message)
+        }
+        return new Error("We couldn't send the code. Check your connection and try again.")
+      }
+    },
+    [convexSignIn],
+  )
+
+  const confirmPasswordReset = useCallback(
+    async ({ email, code, newPassword }: { email: string; code: string; newPassword: string }) => {
+      const attempt = (address: string) =>
+        convexSignIn("password", { email: address, code: code.trim(), newPassword, flow: "reset-verification" })
+      const canonical = email.trim().toLowerCase()
+      try {
+        try {
+          await attempt(canonical)
+        } catch (first) {
+          if (canonical === email) throw first
+          try {
+            await attempt(email)
+          } catch {
+            throw first
+          }
+        }
+        return null
+      } catch {
+        // Production hides the library's reasons, and a rate-limited check
+        // reads the same as a wrong code, so one sentence covers both.
+        return new Error("That code is wrong or has expired. Check the email, or ask for a new code.")
+      }
+    },
+    [convexSignIn],
+  )
+
   return (
     <AuthContext.Provider
-      value={{ user, loading: isLoading, signIn, signUp, signOut }}
+      value={{ user, loading: isLoading, signIn, signUp, signOut, signInWithGoogle, requestPasswordReset, confirmPasswordReset }}
     >
       {children}
     </AuthContext.Provider>

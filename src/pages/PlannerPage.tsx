@@ -19,7 +19,7 @@ export function PlannerPage() {
   const { user, loading, signOut } = useAuth();
   const navigate = useNavigate();
   /**
-   * "Continue as guest" survives navigation within the session.
+   * "Try without an account" survives navigation within the session.
    *
    * It used to be plain component state, which was invisible while the planner
    * was the only route a guest could reach. Now that Review is its own route
@@ -65,7 +65,11 @@ export function PlannerPage() {
     return (
       <AppChrome>
         <div className="flex min-h-[calc(100dvh-8rem)] items-center justify-center px-4">
-          <LoginForm onContinueAsGuest={() => startTransition(continueAsGuest)} />
+          <LoginForm
+            title="Plan the day. Then do it."
+            subtitle="Deepblock keeps your Top 3, your focus time and your habits in one place. Join a challenge and your friends see your day, and an email reminds you to plan and to check in."
+            onContinueAsGuest={() => startTransition(continueAsGuest)}
+          />
         </div>
       </AppChrome>
     );

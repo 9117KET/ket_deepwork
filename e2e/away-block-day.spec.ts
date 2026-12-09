@@ -95,7 +95,7 @@ async function seedContext(context: BrowserContext, secondsLeft: number) {
 async function openPlanner(context: BrowserContext): Promise<Page> {
   const page = await context.newPage()
   await page.goto('/')
-  const guest = page.getByRole('button', { name: 'Continue as guest' })
+  const guest = page.getByRole('button', { name: 'Try without an account' })
   if (await guest.isVisible({ timeout: 2_000 }).catch(() => false)) await guest.click()
   await expect(page.getByRole('button', { name: 'Previous day', exact: true }).first()).toBeAttached()
   // A running block takes the desktop screen (FocusMode); Esc leaves it and

@@ -18,7 +18,7 @@ test.use(PHONE)
 async function open(page: Page, path: string) {
   await page.goto(path)
   await page.waitForLoadState('networkidle').catch(() => {})
-  const guest = page.getByRole('button', { name: 'Continue as guest' })
+  const guest = page.getByRole('button', { name: 'Try without an account' })
   if (await guest.isVisible({ timeout: 2_000 }).catch(() => false)) await guest.click()
   await page.waitForTimeout(500)
 }

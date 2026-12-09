@@ -330,4 +330,18 @@ export default defineSchema({
     day: v.string(),
     seconds: v.number(),
   }).index("by_user_and_day", ["userId", "day"]),
+
+  /**
+   * One row per password-reset email sent, so an address gets at most
+   * `MAX_RESET_EMAILS_PER_HOUR` and the whole site at most
+   * `MAX_RESET_EMAILS_PER_HOUR_TOTAL` (`convex/passwordReset.ts`). Rows older
+   * than an hour are deleted as new ones are written. Server-only: no public
+   * function reads it.
+   */
+  passwordResetSends: defineTable({
+    email: v.string(),
+    sentAt: v.number(),
+  })
+    .index("by_email_and_sentAt", ["email", "sentAt"])
+    .index("by_sentAt", ["sentAt"]),
 })

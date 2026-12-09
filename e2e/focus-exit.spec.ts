@@ -78,7 +78,7 @@ async function seed(page: Page, status: 'running' | 'paused') {
 async function open(page: Page) {
   await page.goto('/')
   await page.waitForLoadState('networkidle').catch(() => {})
-  const guest = page.getByRole('button', { name: 'Continue as guest' })
+  const guest = page.getByRole('button', { name: 'Try without an account' })
   if (await guest.isVisible({ timeout: 2_000 }).catch(() => false)) await guest.click()
   await page.waitForTimeout(500)
 }

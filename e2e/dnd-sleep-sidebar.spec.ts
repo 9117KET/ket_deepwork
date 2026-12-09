@@ -18,7 +18,7 @@ async function openPlanner(page: Page) {
     () => {
       if (document.querySelector('[data-tour="date-nav"]')) return true
       const guest = Array.from(document.querySelectorAll('button')).find(
-        (b) => b.textContent?.trim() === 'Continue as guest',
+        (b) => b.textContent?.trim() === 'Try without an account',
       )
       if (guest) (guest as HTMLButtonElement).click()
       return false
