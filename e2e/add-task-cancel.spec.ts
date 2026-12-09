@@ -58,7 +58,7 @@ async function openPlanner(page: Page) {
     throw new Error(`unexpected browser ${dialog.type()} dialog`)
   })
   await page.goto('/')
-  const guest = page.getByRole('button', { name: 'Continue as guest' })
+  const guest = page.getByRole('button', { name: 'Try without an account' })
   if (await guest.isVisible({ timeout: 2_000 }).catch(() => false)) await guest.click()
   await expect(page.getByLabel('Drag to move First task').first()).toBeVisible()
 }

@@ -196,6 +196,35 @@ site, so follow this order. Every step needs `npx convex login` first.
    Convex dashboard and their definitions removed from `convex/schema.ts`.
    Not before: the schema comment there explains why.
 
+## Shipping Google sign-in and password reset
+
+Backend first, because the new client calls a `google` provider and a `reset`
+flow the old backend does not have.
+
+1. **Google Cloud** (APIs & Services → Credentials, the OAuth client already
+   used for the calendar, or a new Web client): add the Convex callback for
+   each deployment to *Authorized redirect URIs*:
+   `https://<deployment>.convex.site/api/auth/callback/google`
+   (dev `knowing-gopher-377`, prod `nautical-wolf-453`). The site callback
+   for the calendar stays as it is.
+2. **Convex env**, both deployments:
+   ```bash
+   npx convex env set AUTH_GOOGLE_ID <client id>
+   npx convex env set AUTH_GOOGLE_SECRET <client secret>
+   npx convex env set --prod AUTH_GOOGLE_ID <client id>
+   npx convex env set --prod AUTH_GOOGLE_SECRET <client secret>
+   ```
+   `SITE_URL` must be the site origin on each (Google returns there).
+3. **Consent screen**: sign-in asks only for name, email and picture, which
+   needs no Google verification; the app must be *In production* for people
+   outside the test-user list.
+4. `npx convex deploy` from the merged commit, then merge (Vercel ships the
+   client). Check on the live site: "Continue with Google" returns signed in;
+   "Forgot password?" mails a code (prod has email delivery on).
+
+Rollback: revert the merge and redeploy the previous backend. Users made
+through Google stay in the table and can sign in again once it is back.
+
 ## Shipping the voice journal
 
 The journal (`convex/journal.ts`, `journalInternal.ts`, `journalTranscribe.ts`)

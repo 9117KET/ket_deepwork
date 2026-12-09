@@ -9,6 +9,7 @@
  */
 
 import type * as _shared_auth from "../_shared/auth.js";
+import type * as _shared_authUsers from "../_shared/authUsers.js";
 import type * as _shared_calendarTime from "../_shared/calendarTime.js";
 import type * as _shared_challengeDayRule from "../_shared/challengeDayRule.js";
 import type * as _shared_challengeGroup from "../_shared/challengeGroup.js";
@@ -37,6 +38,7 @@ import type * as http from "../http.js";
 import type * as journal from "../journal.js";
 import type * as journalInternal from "../journalInternal.js";
 import type * as journalTranscribe from "../journalTranscribe.js";
+import type * as passwordReset from "../passwordReset.js";
 import type * as plannerDays from "../plannerDays.js";
 import type * as reminders from "../reminders.js";
 import type * as tasks from "../tasks.js";
@@ -51,6 +53,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   "_shared/auth": typeof _shared_auth;
+  "_shared/authUsers": typeof _shared_authUsers;
   "_shared/calendarTime": typeof _shared_calendarTime;
   "_shared/challengeDayRule": typeof _shared_challengeDayRule;
   "_shared/challengeGroup": typeof _shared_challengeGroup;
@@ -79,6 +82,7 @@ declare const fullApi: ApiFromModules<{
   journal: typeof journal;
   journalInternal: typeof journalInternal;
   journalTranscribe: typeof journalTranscribe;
+  passwordReset: typeof passwordReset;
   plannerDays: typeof plannerDays;
   reminders: typeof reminders;
   tasks: typeof tasks;

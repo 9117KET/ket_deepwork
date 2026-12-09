@@ -44,7 +44,7 @@ async function seedAndOpen(page: Page, path = '/') {
     )
   }, STATE_KEY)
   await page.goto(path)
-  const guest = page.getByRole('button', { name: 'Continue as guest' })
+  const guest = page.getByRole('button', { name: 'Try without an account' })
   if (await guest.isVisible({ timeout: 3_000 }).catch(() => false)) await guest.click()
 }
 
