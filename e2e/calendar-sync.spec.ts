@@ -50,10 +50,10 @@ async function signIn(page: Page) {
   const planner = page.locator('[data-tour="date-nav"]').first()
 
   // Attempt to create the account (auto-authenticates if new).
-  await page.getByRole('button', { name: /Sign up/i }).first().click()
+  await page.getByRole('button', { name: 'New here? Create an account' }).first().click()
   await page.locator('#email').first().fill(TEST_EMAIL)
   await page.locator('#password').first().fill(TEST_PASSWORD)
-  await page.getByRole('button', { name: /Create account/i }).first().click()
+  await page.getByRole('button', { name: 'Create account', exact: true }).first().click()
 
   // New account → planner appears. Existing account → back to the form.
   try {
@@ -66,7 +66,7 @@ async function signIn(page: Page) {
 
   // Ensure sign-in mode, then sign in with the existing credentials.
   const toSignin = page
-    .getByRole('button', { name: /Already have an account\? Sign in/i })
+    .getByRole('button', { name: 'Have an account? Sign in' })
     .first()
   if (await toSignin.isVisible().catch(() => false)) {
     await toSignin.click()

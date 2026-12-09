@@ -53,7 +53,7 @@ async function injectGuestState(page: Page) {
 /** Click past the auth gate / day-setup modal if either is in the way. */
 async function settle(page: Page) {
   await page.waitForLoadState('networkidle').catch(() => {})
-  const guest = page.getByRole('button', { name: 'Continue as guest' })
+  const guest = page.getByRole('button', { name: 'Try without an account' })
   if (await guest.isVisible({ timeout: 3_000 }).catch(() => false)) await guest.click()
   const skip = page.getByRole('button', { name: 'Skip for today' })
   if (await skip.isVisible({ timeout: 3_000 }).catch(() => false)) await skip.click()

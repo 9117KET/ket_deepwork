@@ -56,6 +56,9 @@ In the Convex dashboard (Project Settings -> Environment Variables) set:
   `docs/DEPLOYMENT.md` step 3)
 - `ADMIN_EMAILS` (comma-separated; who may read the admin list of every
   challenge; unset means nobody)
+- `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` ("Continue with Google" sign-in; see
+  `docs/DEPLOYMENT.md`, "Shipping Google sign-in"). Without them the button
+  says Google sign-in could not start; email and password still work.
 - `JOURNAL_EMAILS` (comma-separated; who may use the voice journal; unset
   means nobody, which is also the off switch)
 - `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_AI_TOKEN` (voice journal
@@ -69,6 +72,16 @@ runs `/secure` on any change that touches what is listed here. Values of
 secrets never appear in this file. For everything outside the voice journal
 (the whole-repo audit, its open items S4 to S18, the deploy path) see
 docs/SECURITY_BASELINE.md (the 2026-11-29 audit; not yet committed on main).
+
+### Access control matrix: sign-in (7 Dec 2026)
+
+| Role | Resource.action | Rule | Enforced by |
+|---|---|---|---|
+| Anyone | `auth:signIn` reset for an address | at most 3 codes an hour per address, 100 across the site; no account answers like an account | `gateResetRequest`, `claimResetRequest` (`convex/passwordReset.ts`) |
+| Anyone | `passwordResetSends` | deny; no public function reads or writes it | only `claimResetRequest` (internal) touches it |
+| Google login, verified address | an unverified password user with that address | join it; switch its password off; end its sessions | `claimUnverifiedPasswordUser` (`convex/_shared/authUsers.ts`) |
+| Google login, unverified address | any existing user | deny the join; a new user is made | `createOrUpdateUser` |
+| Password sign-up | an address a verified (Google) user holds | deny, "This address already has an account through Google" | `createOrUpdateUser` |
 
 ### Access control matrix: voice journal
 
@@ -119,6 +132,30 @@ like any other unattached upload: slice 1 has no sweep for them.
 ## Architecture
 
 **Deepblock** is a React 19 + TypeScript SPA (Vite 7, React Router 7, Tailwind CSS 3) backed by Convex (database + auth + server functions).
+
+### Signing in
+
+A visitor who is not signed in sees `LoginForm` on `/` (the welcome line,
+"Continue with Google", email and password, "Forgot password?", and a quiet
+"Try without an account" that sets the session-scoped guest flag). Providers
+live in `convex/auth.ts`:
+
+- **Google** (identity scopes only; the Calendar connection is separate).
+  Which user a Google login joins is `convex/_shared/authUsers.ts`, Convex
+  Auth's `createOrUpdateUser` reproduced with one change: a Google-verified
+  address joins the single *unverified* password user with that address, whose
+  password is then switched off and whose sessions end (the real owner keeps
+  their data; whoever registered the address first loses the way in). The
+  other order is refused: a password sign-up with a Google user's address gets
+  "This address already has an account through Google".
+- **Password** with `reset`: an 8-digit code by email, 15 minutes
+  (`convex/passwordReset.ts`). `gateResetRequest` runs *before* Convex Auth,
+  because the library saves a new code (cancelling the last) before any
+  send-time check: no account → answered as if sent; 3 per address per hour
+  and 100 per hour across the site, each refused with a sentence. A completed
+  reset verifies the address, so Google then links to it.
+
+Tests: `convex/authAccounts.test.ts`, `e2e/first-screen.spec.ts`.
 
 ### Data flow
 

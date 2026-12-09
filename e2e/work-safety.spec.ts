@@ -125,7 +125,7 @@ async function seed(page: Page, opts: SeedOptions = {}) {
 async function openPlanner(page: Page) {
   await page.goto('/planner')
   await page.waitForLoadState('networkidle').catch(() => {})
-  const guest = page.getByRole('button', { name: 'Continue as guest' })
+  const guest = page.getByRole('button', { name: 'Try without an account' })
   if (await guest.isVisible({ timeout: 3_000 }).catch(() => false)) await guest.click()
   const skip = page.getByRole('button', { name: 'Skip for today' })
   if (await skip.isVisible({ timeout: 3_000 }).catch(() => false)) await skip.click()

@@ -72,7 +72,7 @@ async function injectGuestState(page: Page, overrides: Record<string, unknown> =
 /**
  * Navigate to /planner in guest mode.
  * Polls until the planner's date-nav element is visible,
- * clicking "Continue as guest" if it appears first.
+ * clicking "Try without an account" if it appears first.
  */
 async function openPlannerAsGuest(page: Page) {
   await page.goto('/planner')
@@ -80,7 +80,7 @@ async function openPlannerAsGuest(page: Page) {
     () => {
       if (document.querySelector('[data-tour="date-nav"]')) return true
       const btns = Array.from(document.querySelectorAll('button'))
-      const guest = btns.find((b) => b.textContent?.trim() === 'Continue as guest')
+      const guest = btns.find((b) => b.textContent?.trim() === 'Try without an account')
       if (guest) { (guest as HTMLButtonElement).click(); return false }
       return false
     },

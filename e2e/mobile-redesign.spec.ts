@@ -105,7 +105,7 @@ async function openPlanner(page: Page, path = '/') {
       // innerText returns the *rendered* text, so an authored-case match fails.
       if (document.body.innerText.toLowerCase().includes('this week')) return true
       const guest = Array.from(document.querySelectorAll('button')).find(
-        (b) => b.textContent?.trim() === 'Continue as guest',
+        (b) => b.textContent?.trim() === 'Try without an account',
       )
       if (guest) (guest as HTMLButtonElement).click()
       return false
