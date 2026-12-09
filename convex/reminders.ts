@@ -11,7 +11,7 @@
 import { internalAction } from "./_generated/server"
 import { internal } from "./_generated/api"
 import type { DueReminder } from "./challengesInternal"
-import { CLOSE_AFTER_DAYS, WARN_AFTER_DAYS } from "./_shared/challengeInactivity"
+import { CLOSE_AFTER_DAYS } from "./_shared/challengeInactivity"
 import { checkinDeadlinePhrase } from "./_shared/challengeGroup"
 
 export function reminderEmail(r: DueReminder, siteUrl: string): { subject: string; text: string } {
@@ -48,22 +48,25 @@ export function reminderEmail(r: DueReminder, siteUrl: string): { subject: strin
   }
   const about = r.aboutName ?? "Your partner"
   if (r.kind === "warning") {
-    // The quiet member is addressed directly, in the greeting's own sentence.
+    // One missed day warns; two more in a row drop the member (or close a challenge they are alone in).
+    const quiet = (r.missedDays ?? 1) > 1 ? `for ${r.missedDays} days` : "yesterday"
     const lines = r.toInactive
       ? [
+          `Hi ${r.displayName},`,
+          ``,
           r.dropsMember
-            ? `Hi ${r.displayName}, you have not locked in a plan or checked in for ${WARN_AFTER_DAYS} days in "${r.challengeName}". If you lock in or check in today, you stay in.`
-            : `Hi ${r.displayName}, you have not locked in a plan or checked in for ${WARN_AFTER_DAYS} days in "${r.challengeName}". If you lock in or check in today, it stays open.`,
+            ? `You did not lock in a plan or check in ${quiet} in "${r.challengeName}". Lock in or check in today or tomorrow and you stay in. After ${CLOSE_AFTER_DAYS} quiet days in a row you drop out, and the others carry on.`
+            : `You did not lock in a plan or check in ${quiet} in "${r.challengeName}". Lock in or check in today or tomorrow and it stays open. After ${CLOSE_AFTER_DAYS} quiet days in a row it closes.`,
         ]
       : [
           `Hi ${r.displayName},`,
           ``,
           r.dropsMember
-            ? `${about} has not locked in a plan or checked in for ${WARN_AFTER_DAYS} days in "${r.challengeName}". If that stays the same through tomorrow, ${about} drops out and the challenge runs on for everyone else.`
-            : `${about} has not locked in a plan or checked in for ${WARN_AFTER_DAYS} days in "${r.challengeName}". If that stays the same through tomorrow, the challenge closes on its own and the reminders stop. One lock-in or check-in keeps it open.`,
+            ? `${about} did not lock in a plan or check in ${quiet} in "${r.challengeName}". If ${about} stays quiet today and tomorrow, ${about} drops out and you carry on. A nudge from the challenge page may help.`
+            : `${about} did not lock in a plan or check in ${quiet} in "${r.challengeName}". If ${about} stays quiet today and tomorrow, the challenge closes.`,
         ]
     return {
-      subject: `Three days without a lock-in or check-in — ${r.challengeName}`,
+      subject: `A missed day in ${r.challengeName}`,
       text: [...lines, ``, link].join("\n"),
     }
   }
@@ -74,7 +77,7 @@ export function reminderEmail(r: DueReminder, siteUrl: string): { subject: strin
         text: [
           `Hi ${r.displayName},`,
           ``,
-          `You went ${CLOSE_AFTER_DAYS} days without a lock-in or check-in in "${r.challengeName}", so you have dropped out of it. It runs on for the others. Everything you recorded is kept: ask one of them for an invite link and you are back in with your days, goals and don'ts intact.`,
+          `You went ${CLOSE_AFTER_DAYS} days without a lock-in or check-in in "${r.challengeName}", so you have dropped out of it. ${r.onePersonLeft ? "Your partner carries on. Everything you recorded is kept: ask them for an invite link" : "It runs on for the others. Everything you recorded is kept: ask one of them for an invite link"} and you are back in with your days, goals and don'ts intact.`,
         ].join("\n"),
       }
     }
@@ -83,7 +86,7 @@ export function reminderEmail(r: DueReminder, siteUrl: string): { subject: strin
       text: [
         `Hi ${r.displayName},`,
         ``,
-        `${about} went ${CLOSE_AFTER_DAYS} days without a lock-in or check-in, so they have dropped out of "${r.challengeName}". The challenge runs on. Their days are kept, and an invite link brings them back with everything intact.`,
+        `${about} went ${CLOSE_AFTER_DAYS} days without a lock-in or check-in, so they have dropped out of "${r.challengeName}". ${r.onePersonLeft ? "You carry on alone, and you can invite someone new from the challenge page." : "The challenge runs on."} Their days are kept, and an invite link brings them back with everything intact.`,
         ``,
         link,
       ].join("\n"),
@@ -94,7 +97,9 @@ export function reminderEmail(r: DueReminder, siteUrl: string): { subject: strin
     text: [
       `Hi ${r.displayName},`,
       ``,
-      `"${r.challengeName}" closed after ${CLOSE_AFTER_DAYS} days without a lock-in or check-in from ${about}. The season stays readable at ${link}. You can start a new one any time.`,
+      r.toInactive
+        ? `"${r.challengeName}" closed after ${CLOSE_AFTER_DAYS} days without a lock-in or check-in. The season stays readable at ${link}, and you can reopen it or start a new one any time.`
+        : `"${r.challengeName}" closed after ${CLOSE_AFTER_DAYS} days without a lock-in or check-in from ${about}. The season stays readable at ${link}. You can start a new one any time.`,
     ].join("\n"),
   }
 }

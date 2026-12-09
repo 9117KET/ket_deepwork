@@ -58,7 +58,7 @@ test.describe('guest', () => {
 })
 
 test.describe('group dashboard (fixture)', () => {
-  test('one row and one Nudge per member, in join order, with the warning on the warned row', async ({ page }) => {
+  test('one row and one Nudge per member, in join order, with each warning on its warned row', async ({ page }) => {
     const errors = watchErrors(page)
     await harness(page, 'group')
     const today = page.getByRole('region', { name: 'Today', exact: true })
@@ -71,8 +71,12 @@ test.describe('group dashboard (fixture)', () => {
       for (const name of ['Ben', 'Cy', 'Dee']) await expect(today.getByRole('button', { name: `Nudge ${name}` })).toBeVisible()
       await expect(today.getByRole('button', { name: 'Nudge Ana' })).toHaveCount(0)
     }
-    // The warning sits on Cy's row, not in a banner, and says Cy drops out (a group of five).
-    await expect(today.getByRole('article', { name: 'Cy today' })).toContainText('Cy drops out tomorrow unless they lock in or check in.')
+    // Two warnings at once, each on its own row, not in a banner: Cy quiet for two days, Dee for one.
+    await expect(today.getByRole('article', { name: 'Cy today' })).toContainText('No lock-in or check-in from Cy for 2 days. Cy drops out tomorrow unless they lock in or check in today.')
+    await expect(today.getByRole('article', { name: 'Dee today' })).toContainText('No lock-in or check-in from Dee yesterday. Dee drops out after two more quiet days.')
+    // Once each: no banner repeats either one.
+    await expect(page.getByText('No lock-in or check-in from Cy')).toHaveCount(1)
+    await expect(page.getByText('No lock-in or check-in from Dee')).toHaveCount(1)
     // Share is one action for the group, not one per row.
     await expect(today.getByRole('button', { name: 'Share my plan' })).toHaveCount(1)
     expect(errors).toEqual([])

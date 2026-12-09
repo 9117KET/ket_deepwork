@@ -22,8 +22,24 @@ export interface ChallengeListItem {
   endedReason: EndedReason | null
   endedAt: number | null
   isCreator: boolean
-  /** `memberKey` and `displayName` name the warned member (servers from 11 Nov 2026 on). */
-  warning: { forMe: boolean; missedSince: string; issuedAt: number; memberKey?: string; displayName?: string } | null
+  /** `memberKey` and `displayName` name the warned member (servers from 11 Nov 2026 on). The viewer's own warning first. */
+  warning: ChallengeWarningView | null
+  /** Every member warned now, join order (servers from 9 Dec 2026 on; older ones send only `warning`). */
+  warnings?: ChallengeWarningView[]
+}
+
+export interface ChallengeWarningView {
+  forMe: boolean
+  missedSince: string
+  issuedAt: number
+  memberKey?: string
+  displayName?: string
+}
+
+/** Every warning standing on a challenge: `warnings`, or the single `warning` from an older server. */
+export function warningsOf(challenge: Pick<ChallengeListItem, 'warning' | 'warnings'>): ChallengeWarningView[] {
+  if (challenge.warnings) return challenge.warnings
+  return challenge.warning ? [challenge.warning] : []
 }
 
 /** A day's two acts and its summary, as either member's row carries them. */
@@ -193,7 +209,7 @@ export function endedSentence(challenge: Pick<ChallengeListItem, 'endedReason' |
     case 'allLeft':
       return `Ended${on} · everyone left`
     case 'inactive':
-      return `Closed${on} after 4 days without a lock-in or check-in`
+      return `Closed${on} after several days without a lock-in or check-in`
     case 'manual':
       return 'Ended by hand'
     case 'seasonOver':
@@ -208,30 +224,36 @@ export function daysFrom(fromIso: string, toIso: string): number {
 }
 
 /**
- * The warning banner, when the server has warned a season. `todayIso` is the
- * viewer's date: the run is counted from `missedSince` up to yesterday, and
- * never reads as fewer than the three days that raised it. The warned
- * member is named by the warning itself when the server says who; else
- * `partnerName`. With three or more members (`memberCount`), a quiet member
- * drops out alone and the challenge goes on, so the sentence says that.
+ * The warning sentence for one warned member. `todayIso` is the viewer's
+ * date; the quiet run is counted from `missedSince` up to yesterday, at
+ * least one day. One quiet day warns, three in a row drop the member (a
+ * member alone in the challenge closes it) at the plan deadline of the day
+ * after the third, so after one day there are two days left to act, after
+ * two there is one, and on the third the plan deadline (`planDeadline`,
+ * "HH:MM") is the last moment. The warned member is named by the warning
+ * itself when the server says who; else `partnerName`. `memberCount` is the
+ * active members, the viewer included.
  */
 export function warningSentence(
-  warning: NonNullable<ChallengeListItem['warning']>,
+  warning: ChallengeWarningView,
   partnerName: string | null,
   todayIso: string,
   memberCount: number = 2,
+  planDeadline?: string,
 ): string {
-  const days = Math.max(3, daysFrom(warning.missedSince, todayIso))
-  const group = memberCount >= 3
+  const days = Math.max(1, daysFrom(warning.missedSince, todayIso))
+  const closes = memberCount < 2
+  const by = planDeadline ? `before ${planDeadline}` : 'now'
   if (warning.forMe) {
-    return group
-      ? `No lock-in or check-in from you for ${days} days. You drop out tomorrow unless you lock in or check in today.`
-      : `No lock-in or check-in from you for ${days} days. It closes tomorrow unless you lock in or check in today.`
+    const stake = closes ? 'to keep it open' : 'to stay in'
+    if (days === 1) return `No lock-in or check-in from you yesterday. Lock in or check in today or tomorrow ${stake}.`
+    if (days === 2) return `No lock-in or check-in from you for 2 days. Lock in or check in today ${stake}.`
+    return `No lock-in or check-in from you for ${days} days. Lock in or check in ${by} ${stake}.`
   }
   const name = warning.displayName || partnerName || 'your partner'
-  return group
-    ? `No lock-in or check-in from ${name} for ${days} days. ${name} drops out tomorrow unless they lock in or check in.`
-    : `No lock-in or check-in from ${name} for ${days} days. It closes tomorrow unless ${name} locks in or checks in.`
+  if (days === 1) return `No lock-in or check-in from ${name} yesterday. ${name} drops out after two more quiet days.`
+  if (days === 2) return `No lock-in or check-in from ${name} for 2 days. ${name} drops out tomorrow unless they lock in or check in today.`
+  return `No lock-in or check-in from ${name} for ${days} days. ${name} drops out ${planDeadline ? `at ${planDeadline} today` : 'today'} unless they lock in or check in.`
 }
 
 /**

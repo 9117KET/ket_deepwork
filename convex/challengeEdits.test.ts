@@ -419,10 +419,11 @@ describe('markDay', () => {
       vi.setSystemTime(at(`2026-10-${day}`, '20:00', NY))
       await b.as.mutation(api.challenges.markDay, { challengeId, date: `2026-10-${day}`, goalsKept: [goal!.id] })
     }
-    vi.setSystemTime(at('2026-10-21', '08:00', NY))
+    // Joined the 18th (never counted); the 19th has a mark but no act, so it is a missed day.
+    vi.setSystemTime(at('2026-10-20', '10:05', NY))
     await t.action(internal.reminders.sweep, {})
-    const challenge = await t.run(async (ctx) => ctx.db.get(challengeId))
-    expect(challenge?.warning).toEqual({ userId: b.id, missedSince: '2026-10-18', issuedAt: at('2026-10-21', '08:00', NY) })
+    const member = (await t.run(async (ctx) => ctx.db.query('challengeMembers').collect())).find((m) => m.userId === b.id)
+    expect(member?.warning).toEqual({ missedSince: '2026-10-19', issuedAt: at('2026-10-20', '10:05', NY) })
   })
 })
 

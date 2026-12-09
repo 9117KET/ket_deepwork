@@ -79,10 +79,9 @@ export const endedReasonValidator = v.union(
 export type EndedReason = Infer<typeof endedReasonValidator>
 
 /**
- * The inactivity warning on an active challenge: which member, the first of
- * the three missed days it counted, and when it went out. Cleared by that
- * member's next lock-in or check-in; kept as the record when the challenge
- * closes for inactivity. `userId` never leaves the server.
+ * LEGACY: the single inactivity warning slot on a challenge, written before
+ * 9 Dec 2026. No longer written; the sweep moves one it finds onto the
+ * member's row (`memberWarningValidator`). `userId` never leaves the server.
  */
 export const warningValidator = v.object({
   userId: v.string(),
@@ -92,9 +91,19 @@ export const warningValidator = v.object({
 export type ChallengeWarning = Infer<typeof warningValidator>
 
 /**
+ * A member's own inactivity warning: the missed day it counted and when it
+ * went out. Shown only while the challenge runs.
+ */
+export const memberWarningValidator = v.object({
+  missedSince: v.string(),
+  issuedAt: v.number(),
+})
+export type MemberWarning = Infer<typeof memberWarningValidator>
+
+/**
  * Why a member row is a former member's. `left`: they left by hand;
- * `inactive`: the sweep dropped them from a group of three or more after
- * four quiet days. The row is kept whole either way, so an invite brings
+ * `inactive`: the sweep dropped them after three quiet days in a row (any
+ * challenge with two or more active members). The row is kept whole either way, so an invite brings
  * them back with their name, lists and days intact.
  */
 export const leftReasonValidator = v.union(v.literal("left"), v.literal("inactive"))

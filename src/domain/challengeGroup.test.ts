@@ -200,18 +200,20 @@ describe('reopen dates', () => {
 })
 
 describe('warningSentence for a group', () => {
-  const warning = { forMe: false, missedSince: '2026-11-07', issuedAt: 1, memberKey: 'k2', displayName: 'Ben' }
+  const warning = { forMe: false, missedSince: '2026-11-09', issuedAt: 1, memberKey: 'k2', displayName: 'Ben' }
 
-  it('names the warned member from the warning, and says they drop out in a group', () => {
+  it('names the warned member from the warning; a quiet member drops out alone', () => {
     expect(warningSentence(warning, 'Ana', '2026-11-11', 4)).toBe(
-      'No lock-in or check-in from Ben for 4 days. Ben drops out tomorrow unless they lock in or check in.',
+      'No lock-in or check-in from Ben for 2 days. Ben drops out tomorrow unless they lock in or check in today.',
     )
     expect(warningSentence({ ...warning, forMe: true }, 'Ana', '2026-11-11', 3)).toBe(
-      'No lock-in or check-in from you for 4 days. You drop out tomorrow unless you lock in or check in today.',
+      'No lock-in or check-in from you for 2 days. Lock in or check in today to stay in.',
     )
   })
 
-  it('keeps the two-person sentence for two', () => {
-    expect(warningSentence(warning, 'Ana', '2026-11-11', 2)).toBe('No lock-in or check-in from Ben for 4 days. It closes tomorrow unless Ben locks in or checks in.')
+  it('two people: the quiet one drops out too, and the other carries on (owner, 9 Dec 2026)', () => {
+    expect(warningSentence(warning, 'Ana', '2026-11-11', 2)).toBe(
+      'No lock-in or check-in from Ben for 2 days. Ben drops out tomorrow unless they lock in or check in today.',
+    )
   })
 })

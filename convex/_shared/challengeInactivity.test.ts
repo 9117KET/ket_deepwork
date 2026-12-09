@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { countableDates, inactivityDecision, missedRun, warningMissedSince } from './challengeInactivity'
+import { CLOSE_AFTER_DAYS, WARN_AFTER_DAYS, countableDates, inactivityDecision, inactivityFrom, inactivityJudgeable, missedRun, warningMissedSince } from './challengeInactivity'
 
 describe('countableDates', () => {
   test('the last n full days before today, oldest first; today never counts', () => {
@@ -43,43 +43,59 @@ describe('missedRun', () => {
   })
 })
 
+describe('the rule: warn after 1, drop after 3 (owner, 7 Dec 2026)', () => {
+  test('the numbers', () => {
+    expect(WARN_AFTER_DAYS).toBe(1)
+    expect(CLOSE_AFTER_DAYS).toBe(3)
+  })
+})
+
 describe('inactivityDecision', () => {
-  const me = 'user-a'
-  const other = 'user-b'
-
-  test('warn at three with no warning on file; nothing below three', () => {
-    expect(inactivityDecision({ missed: 3, warning: null, userId: me })).toBe('warn')
-    expect(inactivityDecision({ missed: 4, warning: undefined, userId: me })).toBe('warn')
-    expect(inactivityDecision({ missed: 2, warning: null, userId: me })).toBeNull()
+  test('warn at one missed day with no warning on file; nothing at zero', () => {
+    expect(inactivityDecision({ missed: 1, warning: null })).toBe('warn')
+    expect(inactivityDecision({ missed: 3, warning: undefined })).toBe('warn')
+    expect(inactivityDecision({ missed: 0, warning: null })).toBeNull()
   })
 
-  test('close at four with a warning for that member, once a day has passed since the warning', () => {
-    const warning = { userId: me, missedSince: '2026-10-21' }
-    expect(inactivityDecision({ missed: 4, warning, userId: me, lastDate: '2026-10-24' })).toBe('close')
-    expect(inactivityDecision({ missed: 4, warning, userId: me })).toBe('close')
-    // Warned on first sight of a four-day run (missedSince is two days back): wait a day.
-    expect(inactivityDecision({ missed: 4, warning: { userId: me, missedSince: '2026-10-22' }, userId: me, lastDate: '2026-10-24' })).toBeNull()
+  test('warned on the 21st: holds at two, closes at three once two days have passed', () => {
+    const warning = { missedSince: '2026-10-21' }
+    expect(inactivityDecision({ missed: 2, warning, lastDate: '2026-10-22' })).toBeNull()
+    expect(inactivityDecision({ missed: 3, warning, lastDate: '2026-10-23' })).toBe('close')
+    expect(inactivityDecision({ missed: 3, warning })).toBe('close')
   })
 
-  test('three with the warning already on file holds', () => {
-    expect(inactivityDecision({ missed: 3, warning: { userId: me, missedSince: '2026-10-21' }, userId: me })).toBeNull()
+  test('warned on first sight of a long run (missedSince is yesterday): two more days before a close', () => {
+    const warning = { missedSince: '2026-10-24' }
+    expect(inactivityDecision({ missed: 4, warning, lastDate: '2026-10-24' })).toBeNull()
+    expect(inactivityDecision({ missed: 5, warning, lastDate: '2026-10-25' })).toBeNull()
+    expect(inactivityDecision({ missed: 6, warning, lastDate: '2026-10-26' })).toBe('close')
   })
 
   test('clear when the latest day has an act', () => {
-    expect(inactivityDecision({ missed: 0, warning: { userId: me, missedSince: '2026-10-21' }, userId: me })).toBe('clear')
-    expect(inactivityDecision({ missed: 1, warning: { userId: me, missedSince: '2026-10-21' }, userId: me })).toBe('clear')
-  })
-
-  test('a warning for the other member does not close on this member\'s run', () => {
-    const warning = { userId: other, missedSince: '2026-10-21' }
-    expect(inactivityDecision({ missed: 4, warning, userId: me, lastDate: '2026-10-24' })).toBeNull()
-    expect(inactivityDecision({ missed: 0, warning, userId: me })).toBeNull()
+    expect(inactivityDecision({ missed: 0, warning: { missedSince: '2026-10-21' } })).toBe('clear')
   })
 })
 
 describe('warningMissedSince', () => {
-  test('the first of the three days the warning counts', () => {
-    expect(warningMissedSince(['2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24'])).toBe('2026-10-22')
-    expect(warningMissedSince(['2026-10-22', '2026-10-23', '2026-10-24'])).toBe('2026-10-22')
+  test('the newest countable date: the one missed day the warning counts', () => {
+    expect(warningMissedSince(['2026-10-22', '2026-10-23', '2026-10-24'])).toBe('2026-10-24')
+    expect(warningMissedSince(['2026-10-24'])).toBe('2026-10-24')
+  })
+})
+
+describe('inactivityFrom', () => {
+  test('the join day never counts; a member who joined before the start is judged from the start', () => {
+    expect(inactivityFrom('2026-10-18', undefined)).toBe('2026-10-19')
+    // Joined on the 18th, sweep just after midnight on the 19th: nothing counts yet.
+    expect(countableDates(inactivityFrom('2026-10-18', undefined), '2026-10-01', '2026-10-19', CLOSE_AFTER_DAYS)).toEqual([])
+    expect(countableDates(inactivityFrom('2026-09-20', undefined), '2026-10-01', '2026-10-02', CLOSE_AFTER_DAYS)).toEqual(['2026-10-01'])
+  })
+})
+
+describe('inactivityJudgeable', () => {
+  test('not before the plan deadline, not on a day with an act', () => {
+    expect(inactivityJudgeable({ localMinutes: 9 * 60 + 59, planDeadline: '10:00', actedToday: false })).toBe(false)
+    expect(inactivityJudgeable({ localMinutes: 10 * 60, planDeadline: '10:00', actedToday: false })).toBe(true)
+    expect(inactivityJudgeable({ localMinutes: 23 * 60, planDeadline: '10:00', actedToday: true })).toBe(false)
   })
 })

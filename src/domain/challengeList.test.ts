@@ -14,6 +14,7 @@ import {
   sortChallenges,
   stateMark,
   warningSentence,
+  warningsOf,
   type ChallengeListItem,
 } from './challengeList'
 
@@ -115,7 +116,7 @@ describe('endedSentence', () => {
 
   it('says why an inactive season closed', () => {
     expect(endedSentence(ended({ endedReason: 'inactive' }), 'Sam', 'en-GB')).toBe(
-      'Closed 3 Nov after 4 days without a lock-in or check-in',
+      'Closed 3 Nov after several days without a lock-in or check-in',
     )
   })
 
@@ -128,20 +129,50 @@ describe('endedSentence', () => {
 })
 
 describe('warningSentence', () => {
-  it('names the partner and what keeps it open', () => {
-    expect(warningSentence({ forMe: false, missedSince: '2026-10-30', issuedAt: 0 }, 'Sam', '2026-11-02')).toBe(
-      'No lock-in or check-in from Sam for 3 days. It closes tomorrow unless Sam locks in or checks in.',
+  it('one quiet day: names the member and the two days left', () => {
+    expect(warningSentence({ forMe: false, missedSince: '2026-11-01', issuedAt: 0, displayName: 'Ana' }, 'Sam', '2026-11-02', 8)).toBe(
+      'No lock-in or check-in from Ana yesterday. Ana drops out after two more quiet days.',
+    )
+    expect(warningSentence({ forMe: true, missedSince: '2026-11-01', issuedAt: 0 }, 'Sam', '2026-11-02')).toBe(
+      'No lock-in or check-in from you yesterday. Lock in or check in today or tomorrow to stay in.',
     )
   })
 
-  it('speaks to me when I am the one warned', () => {
-    expect(warningSentence({ forMe: true, missedSince: '2026-10-30', issuedAt: 0 }, 'Sam', '2026-11-02')).toBe(
-      'No lock-in or check-in from you for 3 days. It closes tomorrow unless you lock in or check in today.',
+  it('two quiet days: today is the last chance', () => {
+    expect(warningSentence({ forMe: false, missedSince: '2026-10-31', issuedAt: 0 }, 'Sam', '2026-11-02')).toBe(
+      'No lock-in or check-in from Sam for 2 days. Sam drops out tomorrow unless they lock in or check in today.',
+    )
+    expect(warningSentence({ forMe: true, missedSince: '2026-10-31', issuedAt: 0 }, null, '2026-11-02')).toBe(
+      'No lock-in or check-in from you for 2 days. Lock in or check in today to stay in.',
     )
   })
 
-  it('never says fewer than three days', () => {
-    expect(warningSentence({ forMe: false, missedSince: '2026-11-01', issuedAt: 0 }, null, '2026-11-02')).toContain('for 3 days')
+  it('the third quiet day: the plan deadline is the last moment', () => {
+    expect(warningSentence({ forMe: true, missedSince: '2026-10-30', issuedAt: 0 }, null, '2026-11-02', 4, '10:00')).toBe(
+      'No lock-in or check-in from you for 3 days. Lock in or check in before 10:00 to stay in.',
+    )
+    expect(warningSentence({ forMe: false, missedSince: '2026-10-30', issuedAt: 0 }, 'Sam', '2026-11-02', 2, '10:00')).toBe(
+      'No lock-in or check-in from Sam for 3 days. Sam drops out at 10:00 today unless they lock in or check in.',
+    )
+  })
+
+  it('alone in the challenge, it closes rather than dropping anyone', () => {
+    expect(warningSentence({ forMe: true, missedSince: '2026-11-01', issuedAt: 0 }, null, '2026-11-02', 1)).toBe(
+      'No lock-in or check-in from you yesterday. Lock in or check in today or tomorrow to keep it open.',
+    )
+  })
+
+  it('never says fewer than one day', () => {
+    expect(warningSentence({ forMe: false, missedSince: '2026-11-02', issuedAt: 0 }, 'Sam', '2026-11-02')).toContain('yesterday')
+  })
+})
+
+describe('warningsOf', () => {
+  it('reads `warnings`, or the single `warning` an older server sends', () => {
+    const w = { forMe: false, missedSince: '2026-11-01', issuedAt: 0 }
+    expect(warningsOf({ warning: w, warnings: [w, { ...w, forMe: true }] })).toHaveLength(2)
+    expect(warningsOf({ warning: w })).toEqual([w])
+    expect(warningsOf({ warning: null })).toEqual([])
   })
 })
 

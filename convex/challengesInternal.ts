@@ -17,11 +17,12 @@ import {
   countableDates,
   inactivityDecision,
   inactivityFrom,
+  inactivityJudgeable,
   missedRun,
   warningMissedSince,
   type InactivityRow,
 } from "./_shared/challengeInactivity"
-import { GROUP_DROP_MIN_MEMBERS, activeInJoinOrder } from "./_shared/challengeGroup"
+import { DROP_MIN_MEMBERS, GROUP_MIN_MEMBERS, activeInJoinOrder, shiftIso } from "./_shared/challengeGroup"
 import { handOverIfCreator, memberRowsOf, membersOf } from "./_shared/challengeMembers"
 
 /**
@@ -69,13 +70,23 @@ export interface DueReminder {
   group?: boolean
   /** For `checkin`: the earliest check-in deadline among the covered challenges ("22:00"). */
   checkinDeadline?: string
-  /** For `warning`: the challenge has three or more active members, so a fourth quiet day drops the member instead of closing it. */
+  /** For `warning`: someone else is in the challenge, so the third quiet day drops the member instead of closing it. */
   dropsMember?: boolean
+  /** For `dropped`: exactly one member stays, so the copy says "your partner", not "the others". */
+  onePersonLeft?: boolean
 }
 
 async function emailOf(ctx: QueryCtx | MutationCtx, userId: string): Promise<string | null> {
   const id = ctx.db.normalizeId("users", userId)
   return id ? ((await ctx.db.get(id))?.email ?? null) : null
+}
+
+/** One member's day row in one challenge, or null. */
+async function dayRowOf(ctx: MutationCtx, challengeId: Id<"challenges">, userId: string, date: string): Promise<Doc<"challengeDays"> | null> {
+  return await ctx.db
+    .query("challengeDays")
+    .withIndex("by_challenge_user_date", (q) => q.eq("challengeId", challengeId).eq("userId", userId).eq("date", date))
+    .unique()
 }
 
 /** The member's local date at join: stored on newer rows, derived from `joinedAt` on older ones. */
@@ -129,15 +140,19 @@ interface DueRow {
  *
  * 1. Season over (every member past the end date) ⇒ ended, `seasonOver`.
  * 2. Inactivity first (`_shared/challengeInactivity.ts`): at most four point
- *    reads on `by_challenge_user_date` for the member's last countable local
- *    dates (none before their join, the start or the latest reopen), then
- *    warn, clear or close. With two members or one, a close ends the
- *    challenge and nothing more is sent for it in this pass. With three or
- *    more, it drops that member alone (`leftAt`, `leftReason: "inactive"`,
- *    the creator role handed over if it was theirs), clears the warning,
- *    emails everyone (the dropped one too) and the challenge runs on.
- * 3. Plan and check-in reminders, judged per row as before, except for the
- *    member under warning, who gets the warning and nothing else.
+ *    reads on `by_challenge_user_date` (the member's last three countable
+ *    local dates, none on or before their join day, before the start or up
+ *    to the latest reopen, plus today), then warn, clear or drop, each
+ *    member on their own warning. Warn and drop wait for the member's plan
+ *    deadline and never happen on a day they acted. A drop marks the member
+ *    left (`leftAt`, `leftReason: "inactive"`, the creator role handed over
+ *    if it was theirs), emails everyone (the dropped one too) and the
+ *    challenge runs on. A member alone in it closes it instead, and nothing
+ *    more is sent for it in this pass. The warning email goes to the quiet
+ *    member, and to the partner in a two-person challenge; a group sees it
+ *    in the app.
+ * 3. Plan and check-in reminders, judged per row as before, warned members
+ *    included.
  *
  * Reminders are then grouped per member: one `plan` email and one `checkin`
  * email at most, naming every challenge it covers, while `remindersSent` is
@@ -164,70 +179,90 @@ export const claimDueReminders = internalMutation({
       }
 
       // ── Inactivity ──
-      let warning = challenge.warning
-      // A warning naming someone who has since left can never be cleared by their act.
-      if (warning && !members.some((m) => m.userId === warning!.userId)) {
-        warning = undefined
+      // A legacy single-slot warning (written before 9 Dec 2026) moves onto the
+      // member's own row with two fresh days, or goes if they have left.
+      if (challenge.warning) {
+        const legacy = challenge.warning
+        const i = members.findIndex((m) => m.userId === legacy.userId)
+        if (i >= 0 && !members[i]!.warning) {
+          const moved = { missedSince: shiftIso(locals[i]!.date, -1), issuedAt: legacy.issuedAt }
+          await ctx.db.patch(members[i]!._id, { warning: moved })
+          members[i] = { ...members[i]!, warning: moved }
+        }
         await ctx.db.patch(challenge._id, { warning: undefined })
       }
-      let closed = false
-      let creator = challenge.createdBy
-      const dropped = new Set<string>()
-      for (let i = 0; i < members.length && !closed; i++) {
+      // Judge everyone first (reads only), then act: whether a quiet member is
+      // dropped or the challenge closes depends on whether anyone else stays.
+      const judged: Array<{ i: number; decision: "warn" | "close" | "clear"; missed: number; dates: string[] }> = []
+      for (let i = 0; i < members.length; i++) {
         const member = members[i]!
-        const today = locals[i]!.date
+        const local = locals[i]!
+        const today = local.date
         const from = inactivityFrom(joinedDateOf(member), challenge.reopenedDate)
         const dates = countableDates(from, challenge.startDate, today, CLOSE_AFTER_DAYS).filter((d) => d <= challenge.endDate)
         const rows: InactivityRow[] = []
         for (const date of dates) {
-          const row = await ctx.db
-            .query("challengeDays")
-            .withIndex("by_challenge_user_date", (q) =>
-              q.eq("challengeId", challenge._id).eq("userId", member.userId).eq("date", date),
-            )
-            .unique()
+          const row = await dayRowOf(ctx, challenge._id, member.userId, date)
           if (row) rows.push(row)
         }
         const missed = missedRun(rows, dates)
-        const decision = inactivityDecision({ missed, warning, userId: member.userId, lastDate: dates[dates.length - 1] })
-        if (decision === "clear") {
-          warning = undefined
-          await ctx.db.patch(challenge._id, { warning: undefined })
-        } else if (decision === "warn") {
-          warning = { userId: member.userId, missedSince: warningMissedSince(dates), issuedAt: args.nowMs }
-          await ctx.db.patch(challenge._id, { warning })
-          const dropsMember = members.length - dropped.size >= GROUP_DROP_MIN_MEMBERS
-          await pushAboutEmails(ctx, out, "warning", challenge, members, member, missed, locals.map((l) => l.date), dropped, dropsMember)
-        } else if (decision === "close") {
-          if (members.length - dropped.size >= GROUP_DROP_MIN_MEMBERS) {
-            // A group runs on without the quiet member. Their row and days are kept; an invite brings them back.
-            const stillIn = memberRows.filter((r) => !dropped.has(r.userId))
-            const next = await handOverIfCreator(ctx, { ...challenge, createdBy: creator }, stillIn, member)
-            if (next) creator = next.userId
-            await ctx.db.patch(member._id, { leftAt: args.nowMs, leftReason: "inactive" })
-            warning = undefined
-            await ctx.db.patch(challenge._id, { warning: undefined })
-            await pushAboutEmails(ctx, out, "dropped", challenge, members, member, missed, locals.map((l) => l.date), dropped)
-            dropped.add(member.userId)
-          } else {
-            closed = true
-            await ctx.db.patch(challenge._id, { status: "ended", endedReason: "inactive", endedAt: args.nowMs })
-            await pushAboutEmails(ctx, out, "closed", challenge, members, member, missed, locals.map((l) => l.date), dropped)
-          }
+        const decision = inactivityDecision({ missed, warning: member.warning, lastDate: dates[dates.length - 1] })
+        if (decision === null) continue
+        if (decision !== "clear") {
+          // Warn or drop only past the member's plan deadline, and never on a day they acted.
+          const todayRow = await dayRowOf(ctx, challenge._id, member.userId, today)
+          const actedToday = Boolean(todayRow && (todayRow.planSetAt || todayRow.checkinAt))
+          if (!inactivityJudgeable({ localMinutes: local.minutes, planDeadline: challenge.planDeadline, actedToday })) continue
+        }
+        judged.push({ i, decision, missed, dates })
+      }
+      const localDates = locals.map((l) => l.date)
+      const closing = judged.filter((j) => j.decision === "close")
+      // Nobody would be left who is not also due a drop: the challenge closes for everyone,
+      // with every row kept active, so each of them can still read and reopen it.
+      if (closing.length > 0 && closing.length >= members.length) {
+        const first = closing[0]!
+        await ctx.db.patch(challenge._id, { status: "ended", endedReason: "inactive", endedAt: args.nowMs })
+        await pushAboutEmails(ctx, out, "closed", challenge, members, members[first.i]!, first.missed, localDates, new Set())
+        continue
+      }
+      const remaining = members.length - closing.length
+      for (const j of judged) {
+        const member = members[j.i]!
+        if (j.decision === "clear") {
+          await ctx.db.patch(member._id, { warning: undefined })
+        } else if (j.decision === "warn") {
+          const warning = { missedSince: warningMissedSince(j.dates), issuedAt: args.nowMs }
+          await ctx.db.patch(member._id, { warning })
+          members[j.i] = { ...member, warning }
+          // A group hears about it in the app; only the quiet member (and a lone partner) get the email.
+          const onlyInactive = members.length >= GROUP_MIN_MEMBERS
+          await pushAboutEmails(ctx, out, "warning", challenge, members, member, j.missed, localDates, new Set(), members.length >= DROP_MIN_MEMBERS, onlyInactive)
         }
       }
-      if (closed) continue
+      let creator = challenge.createdBy
+      const dropped = new Set(closing.map((c) => members[c.i]!.userId))
+      for (const j of closing) {
+        // The others run on without the quiet member. Their row and days are kept; an invite brings them back.
+        const member = members[j.i]!
+        // The role passes to someone who stays, and the email goes to those who stay plus the member themself.
+        const otherLeavers = new Set([...dropped].filter((u) => u !== member.userId))
+        const stillIn = memberRows.filter((r) => !otherLeavers.has(r.userId))
+        const next = await handOverIfCreator(ctx, { ...challenge, createdBy: creator }, stillIn, member)
+        if (next) creator = next.userId
+        await ctx.db.patch(member._id, { leftAt: args.nowMs, leftReason: "inactive", warning: undefined })
+        await pushAboutEmails(ctx, out, "dropped", challenge, members, member, j.missed, localDates, otherLeavers, false, false, remaining === 1)
+      }
       if (dropped.size > 0) {
         const kept = members.map((m, i) => ({ m, l: locals[i]! })).filter(({ m }) => !dropped.has(m.userId))
         members = kept.map((k) => k.m)
         locals = kept.map((k) => k.l)
       }
-      const group = members.length >= GROUP_DROP_MIN_MEMBERS
+      const group = members.length >= GROUP_MIN_MEMBERS
 
-      // ── Plan and check-in reminders, per row ──
+      // ── Plan and check-in reminders, per row (a warned member keeps getting them) ──
       for (let i = 0; i < members.length; i++) {
         const member = members[i]!
-        if (warning && warning.userId === member.userId) continue
         const local = locals[i]!
         const row = await ctx.db
           .query("challengeDays")
@@ -303,7 +338,8 @@ export const claimDueReminders = internalMutation({
 
 /**
  * The warning, closed or dropped email, one to each active member with an
- * address on file (members already dropped in this pass are skipped).
+ * address on file (members already dropped in this pass are skipped), or to
+ * the quiet member alone when `onlyInactive`.
  */
 async function pushAboutEmails(
   ctx: MutationCtx,
@@ -316,10 +352,14 @@ async function pushAboutEmails(
   localDates: string[],
   skip: ReadonlySet<string>,
   dropsMember = false,
+  onlyInactive = false,
+  /** For `dropped`: exactly one member stays, so the copy speaks to a pair. */
+  onePersonLeft = false,
 ): Promise<void> {
   for (let i = 0; i < members.length; i++) {
     const m = members[i]!
     if (skip.has(m.userId)) continue
+    if (onlyInactive && m.userId !== inactive.userId) continue
     const email = await emailOf(ctx, m.userId)
     if (!email) continue
     out.push({
@@ -335,6 +375,7 @@ async function pushAboutEmails(
       missedDays,
       toInactive: m.userId === inactive.userId,
       ...(dropsMember ? { dropsMember: true } : {}),
+      ...(onePersonLeft ? { onePersonLeft: true } : {}),
     })
   }
 }

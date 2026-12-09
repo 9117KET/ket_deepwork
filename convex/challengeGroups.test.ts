@@ -715,20 +715,23 @@ async function sweepAt(t: T, nowMs: number): Promise<Mail[]> {
 }
 
 describe('a quiet member of a group', () => {
-  test('three active, one quiet: warned, then dropped alone; the challenge runs on and each of the three gets one dropped email', async () => {
+  test('three active, one quiet: warned by email alone, then dropped on the third quiet day; the challenge runs on and each of the three gets one dropped email', async () => {
     const t = convexTest(schema, modules)
     vi.setSystemTime(at('2026-10-18', '12:00', BERLIN))
     const { users, challengeId } = await group(t, ['Kin', 'Sam', 'Ana'], { Sam: NY })
     const [kin, sam, ana] = users as [User, User, User]
     await actThrough(t, challengeId, users, sam, 22)
+    const warnedMails = (mails: Mail[]) => mails.filter((m) => m.subject === 'A missed day in Q4 push')
 
-    const warned = await sweepAt(t, at('2026-10-21', '08:00', NY))
-    expect(warned.map((m) => m.to).sort()).toEqual(['ana@example.com', 'kin@example.com', 'sam@example.com'])
-    expect(warned.find((m) => m.to === 'kin@example.com')!.text).toMatch(/Sam drops out and the challenge runs on for everyone else/)
-    expect(warned.find((m) => m.to === 'sam@example.com')!.text).toMatch(/you stay in/)
-    expect((await challengeRow(t, challengeId)).warning).toMatchObject({ userId: sam.id })
+    // In a group only the quiet member gets the warning email; the others see it in the app.
+    const warned = warnedMails(await sweepAt(t, at('2026-10-20', '10:05', NY)))
+    expect(warned.map((m) => m.to)).toEqual(['sam@example.com'])
+    expect(warned[0]!.text).toMatch(/you stay in/)
+    expect((await memberRows(t)).find((m) => m.userId === sam.id)!.warning).toMatchObject({ missedSince: '2026-10-19' })
+    expect((await entryOf(kin, challengeId))!.challenge.warnings.map((w) => w.displayName)).toEqual(['Sam'])
 
-    const dropped = await sweepAt(t, at('2026-10-22', '08:00', NY))
+    expect(warnedMails(await sweepAt(t, at('2026-10-21', '10:05', NY)))).toEqual([])
+    const dropped = await sweepAt(t, at('2026-10-22', '10:05', NY))
     const droppedMails = dropped.filter((m) => /dropped out|out of Q4 push/.test(m.subject))
     expect(droppedMails.map((m) => m.to).sort()).toEqual(['ana@example.com', 'kin@example.com', 'sam@example.com'])
     expect(droppedMails.find((m) => m.to === 'kin@example.com')!.subject).toBe('Sam has dropped out of Q4 push')
@@ -736,12 +739,46 @@ describe('a quiet member of a group', () => {
     expect(droppedMails.find((m) => m.to === 'sam@example.com')!.text).toMatch(/invite link/)
     const stored = await challengeRow(t, challengeId)
     expect(stored.status).toBe('active')
-    expect(stored.warning).toBeUndefined()
     expect(stored.createdBy).toBe(kin.id)
-    expect((await memberRows(t)).find((m) => m.userId === sam.id)).toMatchObject({ leftAt: at('2026-10-22', '08:00', NY), leftReason: 'inactive' })
+    expect((await memberRows(t)).find((m) => m.userId === sam.id)).toMatchObject({ leftAt: at('2026-10-22', '10:05', NY), leftReason: 'inactive' })
     expect((await entryOf(ana, challengeId))!.others.map((o) => o.displayName)).toEqual(['Kin'])
-    // Nothing more about Sam afterwards; the two-member rule applies from now on.
-    expect((await sweepAt(t, at('2026-10-22', '08:15', NY))).filter((m) => m.to === 'sam@example.com')).toEqual([])
+    expect((await entryOf(ana, challengeId))!.challenge.warnings).toEqual([])
+    // Nothing more about Sam afterwards.
+    expect((await sweepAt(t, at('2026-10-22', '10:20', NY))).filter((m) => m.to === 'sam@example.com')).toEqual([])
+  })
+
+  test('two quiet members of a group of four are warned on the same day and dropped on the same day', async () => {
+    const t = convexTest(schema, modules)
+    vi.setSystemTime(at('2026-10-18', '12:00', BERLIN))
+    const { users, challengeId } = await group(t, ['Kin', 'Sam', 'Ana', 'Bo'])
+    const [kin, sam, ana, bo] = users as [User, User, User, User]
+    for (const day of [18, 19, 20, 21, 22]) {
+      for (const u of [kin, bo]) await insertDay(t, challengeId, u.id, `2026-10-${day}`, { planSetAt: 1 })
+    }
+    const warned = (await sweepAt(t, at('2026-10-20', '10:05', BERLIN))).filter((m) => m.subject === 'A missed day in Q4 push')
+    expect(warned.map((m) => m.to).sort()).toEqual(['ana@example.com', 'sam@example.com'])
+    expect((await entryOf(kin, challengeId))!.challenge.warnings.map((w) => w.displayName)).toEqual(['Sam', 'Ana'])
+    // Ana sees her own warning first in the single `warning` kept for old clients.
+    expect((await entryOf(ana, challengeId))!.challenge.warning).toMatchObject({ forMe: true, displayName: 'Ana' })
+
+    await sweepAt(t, at('2026-10-22', '10:05', BERLIN))
+    const rows = await memberRows(t)
+    expect(rows.filter((m) => m.leftReason === 'inactive').map((m) => m.displayName).sort()).toEqual(['Ana', 'Sam'])
+    expect(await challengeRow(t, challengeId)).toMatchObject({ status: 'active' })
+    expect((await entryOf(bo, challengeId))!.challenge.memberCount).toBe(2)
+    expect(await sam.as.query(api.challenges.myChallenges, {})).toEqual([])
+  })
+
+  test('everyone in a group quiet: it closes for all, nobody is dropped', async () => {
+    const t = convexTest(schema, modules)
+    vi.setSystemTime(at('2026-10-18', '12:00', BERLIN))
+    const { challengeId } = await group(t, ['Kin', 'Sam', 'Ana'])
+    await sweepAt(t, at('2026-10-20', '10:05', BERLIN))
+    const mails = await sweepAt(t, at('2026-10-22', '10:05', BERLIN))
+    expect(mails.filter((m) => m.subject === 'Q4 push has closed')).toHaveLength(3)
+    expect(mails.filter((m) => /dropped out|out of Q4 push/.test(m.subject))).toEqual([])
+    expect(await challengeRow(t, challengeId)).toMatchObject({ status: 'ended', endedReason: 'inactive' })
+    expect((await memberRows(t)).every((m) => m.leftAt === undefined)).toBe(true)
   })
 
   test('the dropped member was the creator: the challenge has a new creator', async () => {
@@ -750,9 +787,9 @@ describe('a quiet member of a group', () => {
     const { users, challengeId } = await group(t, ['Kin', 'Sam', 'Ana'])
     const [kin, sam] = users as [User, User, User]
     await actThrough(t, challengeId, users, kin, 22)
-    await sweepAt(t, at('2026-10-21', '08:00', BERLIN))
-    expect((await challengeRow(t, challengeId)).warning).toMatchObject({ userId: kin.id })
-    await sweepAt(t, at('2026-10-22', '08:00', BERLIN))
+    await sweepAt(t, at('2026-10-20', '10:05', BERLIN))
+    expect((await memberRows(t)).find((m) => m.userId === kin.id)!.warning).toBeDefined()
+    await sweepAt(t, at('2026-10-22', '10:05', BERLIN))
     const stored = await challengeRow(t, challengeId)
     expect(stored).toMatchObject({ status: 'active', createdBy: sam.id })
     expect((await entryOf(sam, challengeId))!.challenge.isCreator).toBe(true)

@@ -95,8 +95,16 @@ function build(c: Case) {
     endedAt: ended ? at(addDays(today, -3), 12) : null,
     warning:
       c === 'group'
-        ? { forMe: false, missedSince: addDays(today, -3), issuedAt: at(today, 1), memberKey: others[2]!.key, displayName: others[2]!.displayName }
+        ? { forMe: false, missedSince: addDays(today, -2), issuedAt: at(today, 1), memberKey: others[2]!.key, displayName: others[2]!.displayName }
         : null,
+    // Two members warned at once (servers from 9 Dec 2026): Cy for two days, Dee for one.
+    warnings:
+      c === 'group'
+        ? [
+            { forMe: false, missedSince: addDays(today, -2), issuedAt: at(today, 1), memberKey: others[2]!.key, displayName: others[2]!.displayName },
+            { forMe: false, missedSince: addDays(today, -1), issuedAt: at(today, 1), memberKey: others[3]!.key, displayName: others[3]!.displayName },
+          ]
+        : [],
     isCreator: iAmCreator,
     solo: false,
     memberCount: otherCount + 1,
