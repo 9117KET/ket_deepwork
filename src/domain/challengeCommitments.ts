@@ -135,3 +135,31 @@ export function rowsToCommitmentPayload(rows: readonly CommitmentRow[]): Commitm
 export function rowsToDontPayload(rows: readonly CommitmentRow[]): CommitmentRow[] {
   return rowsToCommitmentPayload(rows)
 }
+
+/**
+ * What the check-in sheet shows and sends for the day's marks.
+ *
+ * The dashboard can mark a goal kept a moment before the sheet opens, and the
+ * mark reaches the server after the sheet has read the day. So the sheet
+ * follows the saved marks (`saved`, live) until the person touches a kind in
+ * the sheet (`local`), and it sends goals only when they were touched: left
+ * out, the server keeps the day's goal marks as they are. Don'ts are always
+ * sent (the check-in requires them), as the sheet shows them, which is the
+ * latest saved set while untouched.
+ */
+export function checkinSheetMarks(args: {
+  goalsOffered: boolean
+  saved: { goalsKept?: string[]; dontsBroken?: string[] } | null
+  local: { kept?: Set<string>; broken?: Set<string> } | null
+}): { kept: Set<string>; broken: Set<string>; payload: { dontsBroken: string[]; goalsKept?: string[] } } {
+  const kept = args.local?.kept ?? new Set(args.saved?.goalsKept ?? [])
+  const broken = args.local?.broken ?? new Set(args.saved?.dontsBroken ?? [])
+  return {
+    kept,
+    broken,
+    payload: {
+      dontsBroken: [...broken],
+      ...(args.goalsOffered && args.local?.kept ? { goalsKept: [...kept] } : {}),
+    },
+  }
+}

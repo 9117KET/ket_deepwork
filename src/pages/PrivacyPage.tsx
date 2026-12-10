@@ -42,10 +42,10 @@ export function PrivacyPage() {
             <h2>2. What data we collect</h2>
             <p>We collect only what is necessary to provide the service:</p>
             <ul>
-              <li><strong className="text-share-onSurface">Account data</strong> — email address and hashed password, stored via Convex Auth.</li>
+              <li><strong className="text-share-onSurface">Account data</strong> — your email address, stored via Convex Auth, with a hashed password if you sign up with one. If you continue with Google, we receive your name, email address and profile picture from Google (the basic sign-in scopes only); this is separate from connecting Google Calendar below.</li>
               <li><strong className="text-share-onSurface">Planner data</strong> — tasks, deep work sessions, sleep hours, wake/sleep times, mood entries, and habit completions you enter into the app.</li>
               <li><strong className="text-share-onSurface">Settings</strong> — habit definitions, focus block length, weekly goal, and streak history.</li>
-              <li><strong className="text-share-onSurface">Challenge data</strong> — if you start or join an accountability challenge: its name and dates, the goals and don&rsquo;ts you set for yourself (your partner can read them; only you can change them, and a don&rsquo;t you remove is kept, marked as removed, so past check-ins still name it), your display name and timezone, and for each day a summary of your planner (your Top 3 titles and done state, counts of other and private tasks, deep work minutes, habits done), your lock-in and check-in times, your note and which don&rsquo;ts you reported breaking. Your challenge partner sees this summary; they never see your planner itself, and a task you mark private is counted but never shown.</li>
+              <li><strong className="text-share-onSurface">Challenge data</strong> — if you start or join an accountability challenge (up to eight members): its name and dates, the goals and don&rsquo;ts you set for yourself (the other members can read them; only you can change them, and one you remove is kept, marked as removed, so past days still name it), your display name and timezone, and for each day a summary of your planner (the title and done state of every task you have not hidden, your Top 3 marked as such, the count of hidden tasks, planned and worked minutes, deep work minutes, habits done), your lock-in and check-in times, your note, which goals you marked kept and which don&rsquo;ts you reported breaking. Every member of that challenge sees this summary; nobody sees your planner itself, and a task you mark &ldquo;Hide from challenge&rdquo; is counted but its title is never shown.</li>
               <li><strong className="text-share-onSurface">Journal entries</strong> — only if the voice journal is switched on for your account: the text of each entry, its date, time, kind and length, and a voice entry&rsquo;s audio until it has been turned into text or the entry is deleted. See section 4.</li>
               <li><strong className="text-share-onSurface">Google Calendar tokens</strong> — if you connect Google Calendar, OAuth tokens are stored server-side in our database and are never exposed to the browser. They are encrypted at rest and used only as described in "Google user data" below.</li>
             </ul>
@@ -60,7 +60,7 @@ export function PrivacyPage() {
               <li>To sync your planner across devices when you are signed in.</li>
               <li>To display your tasks, habits, sleep, and deep work history.</li>
               <li>To show your calendar, schedule tasks into it, and keep your tasks in step with Google Tasks, if you connect Google Calendar.</li>
-              <li>To email you reminders while you are in an accountability challenge: after the plan deadline until you lock in, and in the evening until you check in, plus nudges your partner may send, up to three a day and at least an hour apart. These stop as soon as the day&rsquo;s act is done, and end with the challenge.</li>
+              <li>To email you reminders while you are in an accountability challenge: after the plan deadline until you lock in, and in the evening until you check in, plus nudges another member may send, up to three a day and at least an hour apart. These stop as soon as the day&rsquo;s act is done, and end with the challenge.</li>
             </ul>
             <p className="mt-3">We do not sell, rent, or share your data with third parties for marketing purposes.</p>
           </section>
@@ -96,7 +96,7 @@ export function PrivacyPage() {
                   Cloudflare&rsquo;s statement
                 </a>
                 ); that is their statement, which we cannot check ourselves.</li>
-              <li><strong className="text-share-onSurface">Yours to read.</strong> Entries can be read only through the account that made them. They are never shown to a challenge partner or on any admin screen.</li>
+              <li><strong className="text-share-onSurface">Yours to read.</strong> Entries can be read only through the account that made them. They are never shown to other challenge members or on any admin screen.</li>
               <li><strong className="text-share-onSurface">Not encrypted at rest.</strong> Entries are protected by access rules, not by encryption, so whoever operates the database could technically read the stored rows.</li>
               <li><strong className="text-share-onSurface">Deleting is final.</strong> You can delete an entry at any time. Deletion is permanent and cannot be undone.</li>
             </ul>
