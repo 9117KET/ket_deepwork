@@ -262,7 +262,7 @@ test.describe('the duration chip on a desktop', () => {
     // moves both into the Top 3's free seats (the Top 3's own "+ Add" is gone).
     await openWith(page, [SEED[0], SEED[3]])
     await expect(page.getByRole('button', { name: '+ Add', exact: true })).toHaveCount(0)
-    const add = page.getByPlaceholder('Add a task (goes to High)')
+    const add = page.getByPlaceholder(/^Add a task \(goes to /)
     await add.fill('Deep work 2h 30m')
     await add.press('Enter')
 
@@ -273,7 +273,7 @@ test.describe('the duration chip on a desktop', () => {
 
   test('a length typed at the end of a new task is split off and set', async ({ page }) => {
     await openWith(page, SEED)
-    const add = page.getByPlaceholder('Add a task (goes to High)', { exact: true })
+    const add = page.getByPlaceholder(/^Add a task \(goes to /)
     await add.fill('Write report 2h')
     await add.press('Enter')
 

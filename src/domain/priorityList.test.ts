@@ -5,6 +5,7 @@ import {
   copyFromDay,
   detachSubtask,
   dropRoot,
+  groupForNewTask,
   HELD_IN_TOP3_NOTICE,
   insertBeside,
   isHeldInTop3,
@@ -405,5 +406,52 @@ describe('review round 1', () => {
     expect(list(insertBeside(tasks, task('N', 'mustDo'), 'C', 'below')).top3).toEqual(['A', 'B', 'N'])
     // In High, the neighbour's group is kept; the Top 3 is not touched.
     expect(list(insertBeside(tasks, task('N'), 'D', 'above'))).toEqual({ top3: ['A', 'B', 'C'], high: ['N', 'D'], medium: [], low: [] })
+  })
+})
+
+describe('groupForNewTask: the list fills three at a time', () => {
+  const add = (tasks: Task[], id: string) => applyTop3Rule([...tasks, task(id, groupForNewTask(tasks))])
+  const build = (n: number) => {
+    let tasks: Task[] = []
+    for (let i = 1; i <= n; i++) tasks = add(tasks, `t${i}`)
+    return tasks
+  }
+
+  it('an empty day starts the Top 3', () => {
+    expect(groupForNewTask([])).toBe('mustDo')
+  })
+
+  it('tasks 1-3 are the Top 3, 4-6 High, 7-9 Medium, 10-12 Low', () => {
+    expect(list(build(12))).toEqual({
+      top3: ['t1', 't2', 't3'],
+      high: ['t4', 't5', 't6'],
+      medium: ['t7', 't8', 't9'],
+      low: ['t10', 't11', 't12'],
+    })
+  })
+
+  it('past twelve, every new task goes to Low', () => {
+    const l = list(build(14))
+    expect(l.low).toEqual(['t10', 't11', 't12', 't13', 't14'])
+    expect(l.high).toHaveLength(3)
+    expect(l.medium).toHaveLength(3)
+  })
+
+  it('fills the first group with a free place, even after a drag emptied one higher up', () => {
+    // Top 3 full, High has 1 (two were dragged to Low), Medium empty
+    const tasks = [task('a', 'mustDo'), task('b', 'mustDo'), task('c', 'mustDo'), task('h', 'highPriority'), task('l1', 'lowPriority'), task('l2', 'lowPriority')]
+    expect(groupForNewTask(tasks)).toBe('highPriority')
+    const tasks2 = [...tasks, task('h2'), task('h3')]
+    expect(groupForNewTask(tasks2)).toBe('mediumPriority')
+  })
+
+  it('counts done tasks (they hold their place) and ignores subtasks and old sections', () => {
+    const tasks = [
+      task('a', 'mustDo', { isDone: true }), task('b', 'mustDo'), task('c', 'mustDo'),
+      task('s1', 'mustDo', { parentId: 'a' }),
+      task('h1'), task('h2', 'highPriority', { isDone: true }),
+      task('m', 'morningRoutine'), task('n', 'nightRoutine'),
+    ]
+    expect(groupForNewTask(tasks)).toBe('highPriority')
   })
 })

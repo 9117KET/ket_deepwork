@@ -151,7 +151,7 @@ test.describe('desktop 1280x900', () => {
     await expect(label(page, 'highPriority')).toContainText('~1h30 left')
     // Ranks 1 to 3 on the Top 3 rows only.
     await expect(page.locator('[data-rank]')).toHaveText(['1', '2', '3'])
-    await expect(page.getByPlaceholder('Add a task (goes to High)')).toBeVisible()
+    await expect(page.getByPlaceholder(/^Add a task \(goes to /)).toBeVisible()
     // The old card and its own add are gone.
     await expect(page.getByRole('button', { name: '+ Add', exact: true })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toHaveCount(0)
@@ -242,7 +242,7 @@ test.describe('desktop 1280x900', () => {
   test('adding on an empty day fills the Top 3 first, then High', async ({ page }) => {
     await seed(page, [{ id: 'am', title: 'Stretch', sectionId: 'morningRoutine' }])
     await open(page, 'Stretch')
-    const add = page.getByPlaceholder('Add a task (goes to High)')
+    const add = page.getByPlaceholder(/^Add a task \(goes to /)
     for (const title of ['One', 'Two', 'Three', 'Four']) {
       await add.fill(title)
       await add.press('Enter')
@@ -254,6 +254,29 @@ test.describe('desktop 1280x900', () => {
     expect(titles('highPriority')).toEqual(['Four'])
     // The older day's morning section is untouched, and still shown.
     expect(titles('morningRoutine')).toEqual(['Stretch'])
+  })
+
+  test('the list fills three at a time: Top 3, High, Medium, Low, then Low again', async ({ page }) => {
+    await seed(page, [{ id: 'am', title: 'Stretch', sectionId: 'morningRoutine' }])
+    await open(page, 'Stretch')
+    const add = page.getByPlaceholder(/^Add a task \(goes to /)
+    const expectedHint = ['Top 3', 'Top 3', 'Top 3', 'High', 'High', 'High', 'Medium', 'Medium', 'Medium', 'Low', 'Low', 'Low', 'Low']
+    const titles13 = expectedHint.map((_, i) => `Job ${i + 1}`)
+    for (const [i, title] of titles13.entries()) {
+      // The field says where the next task will go before it is typed.
+      await expect(page.getByPlaceholder(`Add a task (goes to ${expectedHint[i]})`, { exact: true })).toBeVisible()
+      await add.fill(title)
+      await add.press('Enter')
+      await expect(page.getByText(title, { exact: true })).toBeVisible()
+    }
+    const { tasks } = await readDay(page)
+    const of = (sec: string) => tasks.filter((t) => t.sectionId === sec && !t.parentId).map((t) => t.title)
+    expect({ top3: of('mustDo'), high: of('highPriority'), medium: of('mediumPriority'), low: of('lowPriority') }).toEqual({
+      top3: ['Job 1', 'Job 2', 'Job 3'],
+      high: ['Job 4', 'Job 5', 'Job 6'],
+      medium: ['Job 7', 'Job 8', 'Job 9'],
+      low: ['Job 10', 'Job 11', 'Job 12', 'Job 13'],
+    })
   })
 
   test('opening a day planned before the rule rewrites nothing', async ({ page }) => {

@@ -3,9 +3,9 @@
  *
  * Today's one list: a heading, four groups under thin labels (Top 3, High,
  * Medium, Low; all four always shown, even empty) and one add field at the
- * end. A new task joins High, and the Top 3 rule (domain/priorityList.ts)
- * moves it up while the Top 3 has a free seat, so the first three tasks of an
- * empty day become the Top 3.
+ * end. The list fills three at a time (`groupForNewTask`): tasks 1-3 are the
+ * Top 3, 4-6 High, 7-9 Medium, then Low; the add field names where the next
+ * task will go.
  *
  * Each group is a `SectionColumn` in its `group` variant, rendered by the
  * planner (which owns every handler); this component only lays them out.
@@ -13,18 +13,20 @@
 
 import type { ReactNode } from 'react'
 import { AddTaskInput, type AddTaskOptions } from './AddTaskInput'
-import { LIST_GROUP_IDS, type ListGroupId } from '../../domain/priorityList'
+import { LIST_GROUP_IDS, LIST_GROUP_NAMES, type ListGroupId } from '../../domain/priorityList'
 
 interface PriorityListProps {
   /** One group, rendered by the planner with its handlers. */
   renderGroup: (group: ListGroupId) => ReactNode
-  /** Add a task to High. */
+  /** Add a task; it goes to `nextGroup`. */
   onAdd: (title: string, options?: AddTaskOptions) => void
+  /** Where the next added task will go, named in the add field. */
+  nextGroup: ListGroupId
   /** Shown between the groups and the add field (the fill-from-yesterday offer). */
   beforeAdd?: ReactNode
 }
 
-export function PriorityList({ renderGroup, onAdd, beforeAdd }: PriorityListProps) {
+export function PriorityList({ renderGroup, onAdd, nextGroup, beforeAdd }: PriorityListProps) {
   return (
     <section
       aria-labelledby="todays-list-heading"
@@ -39,7 +41,7 @@ export function PriorityList({ renderGroup, onAdd, beforeAdd }: PriorityListProp
       ))}
       {beforeAdd}
       <div className="mt-3">
-        <AddTaskInput placeholder="Add a task (goes to High)" onAdd={onAdd} />
+        <AddTaskInput placeholder={`Add a task (goes to ${LIST_GROUP_NAMES[nextGroup]})`} onAdd={onAdd} />
       </div>
     </section>
   )

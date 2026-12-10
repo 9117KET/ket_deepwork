@@ -207,7 +207,7 @@ test.describe('Planner — Top 3 (formerly the Must Do pinned header)', () => {
     // a new task joins High from the list's one add field, and the Top 3 rule
     // seats it while the Top 3 has room.
     // :visible, since AppChrome may render the planner twice (one copy CSS-hidden).
-    const add = page.locator('input[placeholder="Add a task (goes to High)"]:visible').first()
+    const add = page.locator('input[placeholder^="Add a task (goes to"]:visible').first()
     await expect(add).toBeVisible()
     await add.fill('Must do: finish report')
     await add.press('Enter')

@@ -43,6 +43,7 @@ import {
   LIST_GROUP_NAMES,
   moveToPriority,
   NEW_TASK_GROUP,
+  groupForNewTask,
   planCopyFromDay,
   priorityCaption,
   isHeldInTop3,
@@ -165,6 +166,7 @@ export function DayPlanner() {
     [appState, selectedDay],
   );
   const dayCompletion = useMemo(() => computeDayCompletion(dayState.tasks), [dayState.tasks]);
+  const nextListGroup = useMemo(() => groupForNewTask(dayState.tasks), [dayState.tasks]);
   const accountabilityStats = useMemo(
     () => computeAccountabilityStats(appState.activeDays ?? [], appState.days),
     [appState.activeDays, appState.days],
@@ -799,6 +801,7 @@ export function DayPlanner() {
             )}
           >
             <PriorityList
+              nextGroup={nextListGroup}
               onAdd={(title, options) => handleAddTask(LIST_SECTION_ID, title, options)}
               renderGroup={(group) =>
                 renderSection(FIXED_SECTIONS.find((s) => s.id === group)!, {
