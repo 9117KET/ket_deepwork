@@ -269,7 +269,10 @@ other three are sections of older days.
 
 Time belongs to Google Calendar; the planner keeps what a calendar cannot.
 `DayPlanner` renders, top to bottom: `DayHeader`, `CalendarTimeline` (the day's
-events, read-only, via `useCalendarDay`), and one list, "Today's list"
+events, read-only, via `useCalendarDay`; it shows three timed events, what is
+on now or next and the two after it, rolling with the minute tick, and folds
+the rest of the day, earlier and later, behind "Show whole day (N more)";
+`calendarWindow` in `src/domain/calendarWindow.ts`), and one list, "Today's list"
 (`PriorityList`): four groups under thin labels (`h3` over a hairline), Top 3
 (`mustDo`, with its three pips, "n of 3 done" and rows numbered 1 to 3), High,
 Medium and Low (each with "~Xh left" when it has open timed work), all four
