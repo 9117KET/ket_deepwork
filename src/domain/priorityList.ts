@@ -24,8 +24,28 @@ import { cloneTasksForDay, getDescendantIds, getOrderedTasksForSection, TOP3_MAX
 export const LIST_GROUP_IDS = ['mustDo', 'highPriority', 'mediumPriority', 'lowPriority'] as const
 export type ListGroupId = (typeof LIST_GROUP_IDS)[number]
 
-/** Where a new task goes, and where a task pushed out of the Top 3 lands. */
+/** Where a task pushed out of the Top 3 lands, and the rest of a copied day. */
 export const NEW_TASK_GROUP: ListGroupId = 'highPriority'
+
+/** How many tasks a group takes before a new task moves on to the next one. */
+export const GROUP_FILL = 3
+
+/**
+ * Where a newly added task goes: the list fills three at a time, top down.
+ * Tasks 1-3 are the Top 3, 4-6 High, 7-9 Medium, 10-12 Low, and every task
+ * after that Low. It looks for the first group, in list order, holding fewer
+ * than three roots (done ones count: they hold their place; subtasks and old
+ * sections do not), so a group emptied by a drag is filled again first.
+ * Moving a task afterwards is the person's call, by drag or the menu.
+ */
+export function groupForNewTask(tasks: Task[]): ListGroupId {
+  for (const group of LIST_GROUP_IDS) {
+    if (group === 'lowPriority') break
+    const roots = tasks.filter((t) => !t.parentId && t.sectionId === group).length
+    if (roots < GROUP_FILL) return group
+  }
+  return 'lowPriority'
+}
 
 /** The group's name as people see it, on its label and in announcements. */
 export const LIST_GROUP_NAMES: Record<ListGroupId, string> = {

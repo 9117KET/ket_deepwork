@@ -275,8 +275,8 @@ events, read-only, via `useCalendarDay`), and one list, "Today's list"
 Medium and Low (each with "~Xh left" when it has open timed work), all four
 always shown, an empty one as a dashed drop zone ("Nothing low today. Drop a
 task here."). Each group is a `SectionColumn` in its `group` variant (no
-collapse, no add field). One add field ends the list ("Add a task (goes to
-High)"). Days planned before the minimal rewrite still show their morning,
+collapse, no add field). One add field ends the list, naming the group the
+next task joins ("Add a task (goes to Medium)"). Days planned before the minimal rewrite still show their morning,
 night and side-quest sections below the list whenever they hold tasks —
 never hidden, never migrated.
 
@@ -295,8 +295,13 @@ of the Top 3 is not pulled straight back, and one moved into a full Top 3
 takes the third seat. With three tasks or fewer every task is the Top 3, so
 sending one elsewhere moves nothing and says so ("Still in the Top 3. With
 three tasks or fewer, every task is in the Top 3.", `isHeldInTop3`; the
-Priority choice shows the same hint). A new task joins High, so the first
-three tasks of an empty day become the Top 3; "Add task above/below" keeps
+Priority choice shows the same hint). The list fills three at a time
+(`groupForNewTask`, owner's rule of 10 Dec 2026): a new task goes to the
+first group, in list order, holding fewer than three roots (done ones count),
+so tasks 1-3 are the Top 3, 4-6 High, 7-9 Medium, 10-12 Low and every later
+one Low; the add field names the group ("Add a task (goes to Medium)"), and
+moving it is the person's call. "Fill from yesterday" still puts the rest in
+High. "Add task above/below" keeps
 the neighbour's group, and in the Top 3 the new task stays where it was put
 (`insertBeside`). A subtask made a task never takes a Top 3 seat from anyone
 (`detachSubtask`). The edits themselves are pure functions beside the rule

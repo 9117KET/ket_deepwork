@@ -21,7 +21,9 @@ import {
   copyFromDay,
   detachSubtask,
   dropRoot,
+  groupForNewTask,
   insertBeside,
+  isListGroup,
   moveToPriority,
   moveWithinGroup,
   NEW_TASK_GROUP,
@@ -100,13 +102,16 @@ export function useTaskHandlers(
   ) => {
     updateAppState((prev) => {
       const existingDay = getOrCreateDay(prev, selectedDay);
-      // Appended to the end of its group; the rule may then move it up.
+      // Today's list fills three at a time (Top 3, High, Medium, Low); an old
+      // day's own section keeps its new task. Appended to the end of its
+      // group; the rule may then move it up.
+      const target = isListGroup(sectionId) ? groupForNewTask(existingDay.tasks) : sectionId;
       const nextTasks: Task[] = applyTop3Rule([
         ...existingDay.tasks,
         {
           id: createTaskId(),
           title,
-          sectionId,
+          sectionId: target,
           date: selectedDay,
           isDone: false,
           ...(options?.durationMinutes != null

@@ -381,3 +381,21 @@ Round 1 results, all on the final tree:
 - **`npm test`:** 639 before. Added 4 domain tests and 6 undo tests, net 649.
 - **Playwright:** 290 before, plus 5 new tests in `priority-list.spec.ts`. The same 3 real-backend
   tests skip.
+
+## Change, 10 Dec 2026: the list fills three at a time
+
+Owner, after using the shipped list: a new task should not always land in High.
+Decision: a new task goes to the first group, in list order, holding fewer than
+three roots (done tasks count, subtasks and old sections do not). Tasks 1-3 are
+the Top 3, 4-6 High, 7-9 Medium, 10-12 Low, and every later task Low (owner's
+choice for overflow). The add field names the group the next task joins.
+Fill from yesterday is unchanged (rest to High).
+
+- Code: `groupForNewTask` in `src/domain/priorityList.ts`, used by
+  `handleAddTask` for list groups only; `PriorityList` takes `nextGroup`.
+- Tests: 5 unit tests in `priorityList.test.ts`; e2e "the list fills three at a
+  time" in `e2e/priority-list.spec.ts` (13 adds, checks each placeholder and the
+  final groups).
+- Evidence: tsc clean, lint clean, vitest 654 passed, Playwright 298/299 (the
+  one failure is `calendar-sync` hard-coding port 5173 while run on 5199).
+- Security: client only; no data access, auth or backend change (flags scan: none).
