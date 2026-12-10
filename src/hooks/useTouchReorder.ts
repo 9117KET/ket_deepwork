@@ -10,7 +10,7 @@
  *  - a mouse or pen on the handle drags the same way, so a mouse plugged into
  *    a touch device (whose rows are the phone anatomy) can move a row too;
  *  - move the finger: an insertion line shows where the row will land, in
- *    either list (the Top 3 or Tasks);
+ *    any group of Today's list (past a label changes the priority);
  *  - lift the finger: the row is dropped there through the planner's own
  *    handlers, so a move by finger is the same move as one by mouse.
  *
@@ -122,6 +122,15 @@ export function subtaskRowData(
 /** Data attributes for an empty list a row can be dropped into. */
 export function emptyListData(sectionId: TaskSectionId) {
   return { 'data-reorder-empty': sectionId } as const
+}
+
+/**
+ * Data attributes for a group's label on Today's list ("High", "Medium"…).
+ * A drop on it lands at the top of that group, empty or not: to the hit test
+ * it is the same kind of target as an empty list, index 0.
+ */
+export function groupLabelData(sectionId: TaskSectionId) {
+  return { 'data-reorder-empty': sectionId, 'data-reorder-label': sectionId } as const
 }
 
 /** Nothing in these starts a lift: they own the touch. */

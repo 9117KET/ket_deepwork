@@ -305,8 +305,11 @@ for (const size of MIC_SIZES) {
     expect(micBox.x + micBox.width).toBeLessThanOrEqual(size.viewport.width)
     expect(micBox.y + micBox.height).toBeLessThanOrEqual(size.viewport.height)
 
-    // Scrolled to the end, the last task row's controls are all clear of it.
-    const lastRow = page.locator('[data-task-id]:visible').last()
+    // Scrolled to the end, the last controls of the list are all clear of it.
+    // Since the one priority list (9 Dec 2026) the list ends with the Low
+    // group and the add field, not with a task row, so that field is what
+    // sits at the bottom of the day.
+    const lastRow = page.locator('form:has(input[name="new-task"])').last()
     await lastRow.scrollIntoViewIfNeeded()
     // Scroll whichever element scrolls the day (the page on a phone, <main> from md), to its end.
     await page.evaluate(() => {
@@ -317,9 +320,9 @@ for (const size of MIC_SIZES) {
     await page.waitForTimeout(200)
     // Scrolled as far as it goes, the last row is still on screen: the check below is not vacuous.
     const rowBox = await box(lastRow)
-    expect(rowBox.y, 'the last row scrolled off the top').toBeGreaterThanOrEqual(0)
-    expect(rowBox.y + rowBox.height, 'the last row is below the screen').toBeLessThanOrEqual(size.viewport.height)
-    const controls = lastRow.locator('button:visible')
+    expect(rowBox.y, 'the add field scrolled off the top').toBeGreaterThanOrEqual(0)
+    expect(rowBox.y + rowBox.height, 'the add field is below the screen').toBeLessThanOrEqual(size.viewport.height)
+    const controls = lastRow.locator('button:visible, input:visible')
     const count = await controls.count()
     expect(count).toBeGreaterThan(0)
     const micNow = await box(mic)

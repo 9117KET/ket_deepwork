@@ -195,7 +195,7 @@ test.describe('Planner — task lifecycle', () => {
 // 3. Planner — Must Do section pinned header
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('Planner — Must Do pinned header', () => {
+test.describe('Planner — Top 3 (formerly the Must Do pinned header)', () => {
   test.beforeEach(async ({ page }) => {
     await injectGuestState(page)
     await openPlannerAsGuest(page)
@@ -203,25 +203,21 @@ test.describe('Planner — Must Do pinned header', () => {
   })
 
   test('MustDo section renders and add-task works', async ({ page }) => {
-    // The MustDoPinnedHeader has an inline add input
-    const mustDoInput = page.locator('input[placeholder*="priority" i], input[placeholder*="must" i]')
-    const hasMustDo = await mustDoInput.isVisible({ timeout: 3_000 }).catch(() => false)
+    // The Top 3 has no add field of its own since the one list (9 Dec 2026):
+    // a new task joins High from the list's one add field, and the Top 3 rule
+    // seats it while the Top 3 has room.
+    // :visible, since AppChrome may render the planner twice (one copy CSS-hidden).
+    const add = page.locator('input[placeholder="Add a task (goes to High)"]:visible').first()
+    await expect(add).toBeVisible()
+    await add.fill('Must do: finish report')
+    await add.press('Enter')
+    await expect(page.getByText('Must do: finish report').first()).toBeVisible({ timeout: 5_000 })
 
-    if (hasMustDo) {
-      await mustDoInput.fill('Must do: finish report')
-      await mustDoInput.press('Enter')
-      await expect(page.getByText('Must do: finish report').first()).toBeVisible({ timeout: 5_000 })
-
-      // Complete the task
-      const checkbox = page.locator('button[aria-label*="complete" i], button[title*="complete" i]').first()
-      if (await checkbox.isVisible({ timeout: 2_000 }).catch(() => false)) {
-        await checkbox.click()
-        await expect(page.locator('body')).not.toContainText('Something went wrong')
-      }
-    } else {
-      // MustDo pinned header may not expose an input placeholder — just check no crash
-      // Use .first() because AppChrome renders children in both desktop+mobile containers
-      await expect(page.locator('[data-tour="date-nav"]').first()).toBeVisible()
+    // Complete the task
+    const checkbox = page.locator('button[aria-label*="complete" i], button[title*="complete" i]').first()
+    if (await checkbox.isVisible({ timeout: 2_000 }).catch(() => false)) {
+      await checkbox.click()
+      await expect(page.locator('body')).not.toContainText('Something went wrong')
     }
   })
 })
@@ -265,7 +261,7 @@ test.describe('Planner — section interactions', () => {
     // High Priority task seeded outside 9-5 is hidden until asked for.
     const expand = page
       .locator('section')
-      .filter({ has: page.getByRole('heading', { name: 'Tasks', exact: true }) })
+      .filter({ has: page.getByRole('heading', { name: "Today's list", exact: true }) })
       .first()
       .getByRole('button', { name: 'Expand section' })
     if (await expand.count()) await expand.click()

@@ -257,10 +257,12 @@ test.describe('the duration chip on a desktop', () => {
     expect((await readTask(page, 'list-1'))?.durationMinutes).toBeUndefined()
   })
 
-  test('the Top 3 add line splits off a typed length too', async ({ page }) => {
+  test('the add field splits off a typed length, and a task added with a free Top 3 seat lands there', async ({ page }) => {
+    // One Top 3 task and one in High: the new task joins High, and the rule
+    // moves both into the Top 3's free seats (the Top 3's own "+ Add" is gone).
     await openWith(page, [SEED[0], SEED[3]])
-    await page.getByRole('button', { name: '+ Add', exact: true }).click()
-    const add = page.getByPlaceholder('Add a top priority for today…')
+    await expect(page.getByRole('button', { name: '+ Add', exact: true })).toHaveCount(0)
+    const add = page.getByPlaceholder('Add a task (goes to High)')
     await add.fill('Deep work 2h 30m')
     await add.press('Enter')
 
@@ -271,7 +273,7 @@ test.describe('the duration chip on a desktop', () => {
 
   test('a length typed at the end of a new task is split off and set', async ({ page }) => {
     await openWith(page, SEED)
-    const add = page.getByPlaceholder('Add a task', { exact: true })
+    const add = page.getByPlaceholder('Add a task (goes to High)', { exact: true })
     await add.fill('Write report 2h')
     await add.press('Enter')
 

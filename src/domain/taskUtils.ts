@@ -44,19 +44,8 @@ export function getDescendantIds(tasks: Task[], parentId: string): Set<string> {
   return set
 }
 
-/** The Top 3 holds at most this many root tasks, however a task gets there. */
+/** The Top 3 holds this many root tasks (the rule: `applyTop3Rule` in priorityList.ts). */
 export const TOP3_MAX = 3
-
-/**
- * Would moving `taskId` into the Top 3 make it hold more than `TOP3_MAX`
- * roots? A task already in the Top 3 (a reorder) or a subtask never counts.
- */
-export function wouldOverfillTop3(tasks: Task[], taskId: string): boolean {
-  const task = tasks.find((t) => t.id === taskId)
-  if (!task || task.parentId || task.sectionId === 'mustDo') return false
-  const roots = tasks.filter((t) => t.sectionId === 'mustDo' && !t.parentId).length
-  return roots >= TOP3_MAX
-}
 
 /**
  * Clone tasks for another day: new IDs, same content, parentId remapped.

@@ -7,7 +7,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  FIXED_SECTIONS,
   type AbandonedTask,
   type AppState,
   type DeepWorkSession,
@@ -16,15 +15,18 @@ import {
   type TaskPatch,
 } from "../domain/types";
 import { deriveActiveDaysFromDays } from "../domain/dateUtils";
+import { createTaskId, reorderTasks, getDescendantIds } from "../domain/taskUtils";
 import {
-  createTaskId,
-  reorderTasks,
-  getOrderedTasksForSection,
-  getDescendantIds,
-  cloneTasksForDay,
-  TOP3_MAX,
-  wouldOverfillTop3,
-} from "../domain/taskUtils";
+  applyTop3Rule,
+  copyFromDay,
+  detachSubtask,
+  dropRoot,
+  insertBeside,
+  moveToPriority,
+  moveWithinGroup,
+  NEW_TASK_GROUP,
+  type ListGroupId,
+} from "../domain/priorityList";
 import {
   attributedTaskOnDay,
   blockDayIso,
@@ -34,47 +36,23 @@ import {
 import { withdrawManualMinutes } from "../domain/taskProgress";
 import { getOrCreateDay } from "../storage/localStorageState";
 
-/**
- * What a fill from `sourceTasks` would add to a day holding `targetTasks`:
- * the source tasks to copy, in order, each already moved to the section its
- * copy lands in (not yet cloned). Empty when nothing is new, which is how the
- * planner knows not to offer the fill at all. Rules on `handleCopyFromDay`.
- */
-export function planCopyFromDay(
-  sourceTasks: Task[],
-  targetTasks: Task[],
-  listSectionId: TaskSectionId,
-): Task[] {
-  const keyOf = (sectionId: TaskSectionId, title: string) => `${sectionId}:${title.trim().toLowerCase()}`;
-  const existingKeys = new Set(targetTasks.filter((t) => !t.parentId).map((t) => keyOf(t.sectionId, t.title)));
-  let top3Slots = Math.max(0, TOP3_MAX - targetTasks.filter((t) => t.sectionId === "mustDo" && !t.parentId).length);
-  /** Source root id → the section its copy lands in. */
-  const landing = new Map<string, TaskSectionId>();
-  for (const root of sourceTasks.filter((t) => !t.parentId && t.sectionId !== "sideQuest")) {
-    let section = root.sectionId;
-    if (section === "mustDo") {
-      if (existingKeys.has(keyOf("mustDo", root.title))) continue;
-      if (top3Slots > 0) top3Slots -= 1;
-      else section = listSectionId;
-    }
-    const key = keyOf(section, root.title);
-    if (existingKeys.has(key)) continue;
-    existingKeys.add(key);
-    landing.set(root.id, section);
-  }
-  if (landing.size === 0) return [];
-  // Roots in source order, each followed by its own subtasks.
-  const sourceToCopy = getOrderedTasksForSection(
-    sourceTasks.filter((t) => landing.has(t.id) || (t.parentId != null && landing.has(t.parentId))),
-  );
-  const sectionOf = (t: Task) => landing.get(t.id) ?? landing.get(t.parentId ?? "") ?? t.sectionId;
-  return sourceToCopy.map((t) => ({ ...t, sectionId: sectionOf(t) }));
-}
+/** Kept here for callers that imported it before the rule moved to the domain. */
+export { planCopyFromDay } from "../domain/priorityList";
 
+/**
+ * Every structural edit (add, delete, move, drop, reorder, fill, priority)
+ * re-applies the Top 3 rule in the same state update (`applyTop3Rule` in
+ * domain/priorityList.ts). Nothing else does: not a tick, a rename, a remote
+ * change from Google, hydration or sync. So opening an old day rewrites nothing.
+ */
 export function useTaskHandlers(
   updateAppState: (updater: (prev: AppState) => AppState) => void,
   selectedDay: string,
-  /** The open day's tasks as rendered, so a drop can be refused synchronously (the Top 3 cap). */
+  /**
+   * The open day's tasks as rendered, so a drop can be judged synchronously:
+   * a subtask outside its parent is refused, and a drop that changes nothing
+   * leaves no Undo.
+   */
   dayTasks: Task[] = [],
 ) {
   const dayTasksRef = useRef(dayTasks);
@@ -122,7 +100,8 @@ export function useTaskHandlers(
   ) => {
     updateAppState((prev) => {
       const existingDay = getOrCreateDay(prev, selectedDay);
-      const nextTasks: Task[] = [
+      // Appended to the end of its group; the rule may then move it up.
+      const nextTasks: Task[] = applyTop3Rule([
         ...existingDay.tasks,
         {
           id: createTaskId(),
@@ -134,7 +113,7 @@ export function useTaskHandlers(
             ? { durationMinutes: options.durationMinutes }
             : {}),
         },
-      ];
+      ]);
 
       return {
         ...prev,
@@ -180,7 +159,8 @@ export function useTaskHandlers(
       const existingDay = getOrCreateDay(prev, selectedDay);
       const descendantIds = getDescendantIds(existingDay.tasks, taskId);
       const toRemove = new Set([taskId, ...descendantIds]);
-      const nextTasks = existingDay.tasks.filter((t) => !toRemove.has(t.id));
+      // A Top 3 seat that opens is taken by the next task down.
+      const nextTasks = applyTop3Rule(existingDay.tasks.filter((t) => !toRemove.has(t.id)));
       const nextDays = {
         ...prev.days,
         [selectedDay]: {
@@ -222,11 +202,7 @@ export function useTaskHandlers(
         date: selectedDay,
         isDone: false,
       };
-      const nextTasks = [
-        ...existingDay.tasks.slice(0, idx),
-        newTask,
-        ...existingDay.tasks.slice(idx),
-      ];
+      const nextTasks = insertBeside(existingDay.tasks, newTask, beforeTaskId, "above");
       return {
         ...prev,
         days: {
@@ -256,11 +232,7 @@ export function useTaskHandlers(
         date: selectedDay,
         isDone: false,
       };
-      const nextTasks = [
-        ...existingDay.tasks.slice(0, idx + 1),
-        newTask,
-        ...existingDay.tasks.slice(idx + 1),
-      ];
+      const nextTasks = insertBeside(existingDay.tasks, newTask, afterTaskId, "below");
       return {
         ...prev,
         days: {
@@ -302,43 +274,16 @@ export function useTaskHandlers(
     });
   };
 
-  /** Mobile: swap a root task up or down within its section. */
-  const handleReorderTask = useCallback(
-    (taskId: string, sectionId: TaskSectionId, direction: 'up' | 'down') => {
+  /** Apply a pure edit to the open day's tasks, in one state update. */
+  const editDayTasks = useCallback(
+    (edit: (tasks: Task[]) => Task[]) => {
       updateAppState((prev) => {
         try {
           const existingDay = getOrCreateDay(prev, selectedDay);
-          const sectionTasks = getOrderedTasksForSection(
-            existingDay.tasks.filter((t) => t.sectionId === sectionId),
-          );
-          const fromIndex = sectionTasks.findIndex((t) => t.id === taskId);
-          if (fromIndex < 0) return prev;
-          const roots = sectionTasks.filter((t) => !t.parentId);
-          const rootIdx = roots.findIndex((t) => t.id === taskId);
-          if (rootIdx < 0) return prev;
-
-          let toIndex: number;
-          if (direction === 'up') {
-            if (rootIdx === 0) return prev;
-            const prevRoot = roots[rootIdx - 1]!;
-            toIndex = sectionTasks.findIndex((t) => t.id === prevRoot.id);
-          } else {
-            if (rootIdx === roots.length - 1) return prev;
-            const nextRoot = roots[rootIdx + 1]!;
-            toIndex = sectionTasks.findIndex((t) => t.id === nextRoot.id) + 1;
-          }
-
-          const reordered = reorderTasks(sectionTasks, fromIndex, toIndex);
-          const reorderedIds = new Set(reordered.map(t => t.id));
-          const orphaned = existingDay.tasks.filter(
-            t => t.sectionId === sectionId && !reorderedIds.has(t.id)
-          );
-          const nextTasks = [
-            ...existingDay.tasks.filter(t => t.sectionId !== sectionId),
-            ...reordered,
-            ...orphaned,
-          ];
-          if (nextTasks.length !== existingDay.tasks.length) return prev;
+          const nextTasks = edit(existingDay.tasks);
+          // Same array: nothing moved. A different count: something went wrong,
+          // and a day that loses a task loses the record of its work.
+          if (nextTasks === existingDay.tasks || nextTasks.length !== existingDay.tasks.length) return prev;
           return {
             ...prev,
             days: {
@@ -354,75 +299,49 @@ export function useTaskHandlers(
     [updateAppState, selectedDay],
   );
 
-  /** Move a task (and its subtasks) to another section at the given insert index. */
+  /** Move up / Move down, Alt+Arrow: one step within the task's group. */
+  const handleReorderTask = useCallback(
+    (taskId: string, _sectionId: TaskSectionId, direction: 'up' | 'down') => {
+      editDayTasks((tasks) => moveWithinGroup(tasks, taskId, direction));
+    },
+    [editDayTasks],
+  );
+
+  /** Move a task (and its subtasks) to a section at the given insert index of its ordered list. */
   const handleMoveTask = (
     _fromSectionId: TaskSectionId,
     taskId: string,
     toSectionId: TaskSectionId,
     insertIndex: number,
   ) => {
-    updateAppState((prev) => {
-      try {
-        const existingDay = getOrCreateDay(prev, selectedDay);
-        const task = existingDay.tasks.find((t) => t.id === taskId);
-        if (!task) return prev;
-        // The Top 3 never holds a fourth root, however a task gets there.
-        // Callers refuse out loud first; this is the floor under them.
-        if (toSectionId === "mustDo" && wouldOverfillTop3(existingDay.tasks, taskId)) return prev;
-        const descendantIds = getDescendantIds(existingDay.tasks, taskId);
-        const toMoveIds = new Set([taskId, ...descendantIds]);
-        const nextTasks = existingDay.tasks.filter((t) => !toMoveIds.has(t.id));
-        const toMoveOrdered = getOrderedTasksForSection(
-          existingDay.tasks.filter((t) => toMoveIds.has(t.id)),
-        );
-        const movedTasks = toMoveOrdered.map((t) => ({ ...t, sectionId: toSectionId }));
-        const bySection: Record<TaskSectionId, Task[]> = {
-          mustDo: [],
-          morningRoutine: [],
-          highPriority: [],
-          mediumPriority: [],
-          lowPriority: [],
-          nightRoutine: [],
-          sideQuest: [],
-        };
-        for (const t of nextTasks) {
-          const list = bySection[t.sectionId];
-          if (list) list.push(t);
-        }
-        const targetList = bySection[toSectionId] ?? [];
-        const orderedTarget = getOrderedTasksForSection(targetList);
-        const safeInsert = Math.max(0, Math.min(insertIndex, orderedTarget.length));
-        const merged = [
-          ...orderedTarget.slice(0, safeInsert),
-          ...movedTasks,
-          ...orderedTarget.slice(safeInsert),
-        ];
-        bySection[toSectionId] = merged;
-        const flat = FIXED_SECTIONS.flatMap((s) => bySection[s.id] ?? []);
-        if (flat.length !== existingDay.tasks.length) return prev;
-        return {
-          ...prev,
-          days: {
-            ...prev.days,
-            [selectedDay]: { ...existingDay, tasks: flat },
-          },
-        };
-      } catch {
-        return prev;
-      }
-    });
+    editDayTasks((tasks) => dropRoot(tasks, taskId, toSectionId, insertIndex));
   };
 
   /**
+   * The Priority menu and sheet: the task, with its subtasks, to the top of
+   * High, Medium or Low, or into the Top 3 (taking the third seat).
+   */
+  const handleSetPriority = useCallback(
+    (taskId: string, group: ListGroupId) => {
+      editDayTasks((tasks) => moveToPriority(tasks, taskId, group));
+    },
+    [editDayTasks],
+  );
+
+  /** What is being dragged right now, if anything (read before a drop). */
+  const peekDrag = () => draggedTaskRef.current ?? draggedTask;
+
+  /**
    * Drop the dragged root at `insertIndex` in the target section's ordered
-   * list. Returns "refusedSubtask" when what was dragged is a subtask: those
-   * never leave their parent by drag. Returns "refusedFull" when the drop
-   * would put a fourth root in the Top 3; reordering inside it still works.
+   * list. Crossing a label changes its priority; dropping into a full Top 3
+   * pushes the third task down. Returns "moved" only when something moved,
+   * "refusedSubtask" when what was dragged is a subtask (those never leave
+   * their parent by drag), and "none" otherwise.
    */
   const handleDrop = (
     targetSectionId: TaskSectionId,
     insertIndex: number,
-  ): "moved" | "refusedSubtask" | "refusedFull" | "none" => {
+  ): "moved" | "refusedSubtask" | "none" => {
     const payload = draggedTaskRef.current ?? draggedTask;
     try {
       if (!payload) {
@@ -432,52 +351,10 @@ export function useTaskHandlers(
         }
         return "none";
       }
-      const fromSectionId = payload.sectionId;
       const taskId = payload.taskId;
-      if (
-        targetSectionId === "mustDo" &&
-        fromSectionId !== "mustDo" &&
-        wouldOverfillTop3(dayTasksRef.current, taskId)
-      ) {
-        return "refusedFull";
-      }
-      if (fromSectionId === targetSectionId) {
-        updateAppState((prev) => {
-          try {
-            const existingDay = getOrCreateDay(prev, selectedDay);
-            const sectionTasks = getOrderedTasksForSection(
-              existingDay.tasks.filter((t) => t.sectionId === fromSectionId),
-            );
-            const fromIndex = sectionTasks.findIndex((t) => t.id === taskId);
-            if (fromIndex < 0) return prev;
-            const safeInsert = Math.max(0, Math.min(insertIndex, sectionTasks.length));
-            if (fromIndex === safeInsert) return prev;
-            const reordered = reorderTasks(sectionTasks, fromIndex, safeInsert);
-            if (reordered.length !== sectionTasks.length) return prev;
-            const reorderedIds = new Set(reordered.map(t => t.id));
-            const orphaned = existingDay.tasks.filter(
-              t => t.sectionId === fromSectionId && !reorderedIds.has(t.id)
-            );
-            const nextTasks = [
-              ...existingDay.tasks.filter(t => t.sectionId !== fromSectionId),
-              ...reordered,
-              ...orphaned,
-            ];
-            if (nextTasks.length !== existingDay.tasks.length) return prev;
-            return {
-              ...prev,
-              days: {
-                ...prev.days,
-                [selectedDay]: { ...existingDay, tasks: nextTasks },
-              },
-            };
-          } catch {
-            return prev;
-          }
-        });
-      } else {
-        handleMoveTask(fromSectionId, taskId, targetSectionId, insertIndex);
-      }
+      const current = dayTasksRef.current;
+      if (dropRoot(current, taskId, targetSectionId, insertIndex) === current) return "none";
+      editDayTasks((tasks) => dropRoot(tasks, taskId, targetSectionId, insertIndex));
       return "moved";
     } finally {
       draggedTaskRef.current = null;
@@ -486,33 +363,24 @@ export function useTaskHandlers(
   };
 
   /**
-   * Fill the selected day from a source day ("Fill from yesterday").
-   *
-   * - The source's Top 3 roots go into today's Top 3, in order, while slots
-   *   remain (at most TOP3_MAX roots in all); any left over go to `listSectionId`.
-   * - The source's other roots keep their section. Side Quests stay personal.
-   * - A root already on the target day (same section and title, judged in the
-   *   section it would land in) is skipped with its subtasks.
-   * - Subtasks follow their copied root.
-   * - Every copy is unticked, keeps its planned length, and loses scheduledAt
-   *   (no calendar event exists for a new id) and any legacy logged minutes.
-   *   No DeepWorkSession is ever created or moved: worked minutes stay where
-   *   they were worked.
+   * Fill the selected day from a source day ("Fill from yesterday"). The rules
+   * are on `copyFromDay` in domain/priorityList.ts: the source's Top 3 into
+   * the free seats, the rest to their groups, unticked, with lengths but no
+   * times, then the Top 3 rule. No DeepWorkSession is ever created or moved.
    */
   const handleCopyFromDay = useCallback(
-    (sourceDate: string, listSectionId: TaskSectionId = "highPriority") => {
+    (sourceDate: string, listSectionId: TaskSectionId = NEW_TASK_GROUP) => {
       updateAppState((prev) => {
         const sourceDayState = getOrCreateDay(prev, sourceDate);
         if (sourceDayState.tasks.length === 0) return prev;
         const existingDay = getOrCreateDay(prev, selectedDay);
-        const relocated = planCopyFromDay(sourceDayState.tasks, existingDay.tasks, listSectionId);
-        if (relocated.length === 0) return prev;
-        const newTasks = cloneTasksForDay(relocated, selectedDay, { resetSchedule: true });
+        const nextTasks = copyFromDay(sourceDayState.tasks, existingDay.tasks, selectedDay, listSectionId);
+        if (nextTasks === existingDay.tasks) return prev;
         return {
           ...prev,
           days: {
             ...prev.days,
-            [selectedDay]: { ...existingDay, tasks: [...existingDay.tasks, ...newTasks] },
+            [selectedDay]: { ...existingDay, tasks: nextTasks },
           },
         };
       });
@@ -769,7 +637,8 @@ export function useTaskHandlers(
       if (!task) return prev;
       const descendantIds = getDescendantIds(existingDay.tasks, taskId);
       const toRemove = new Set([taskId, ...descendantIds]);
-      const nextTasks = existingDay.tasks.filter((t) => !toRemove.has(t.id));
+      // Abandoning removes the task like a delete, so its Top 3 seat is refilled.
+      const nextTasks = applyTop3Rule(existingDay.tasks.filter((t) => !toRemove.has(t.id)));
       const abandoned: AbandonedTask = {
         id: taskId,
         title: task.title,
@@ -831,9 +700,9 @@ export function useTaskHandlers(
           if (!subtask) return prev
 
           if (newParentId === null) {
-            const nextTasks = existingDay.tasks.map(t =>
-              t.id === subtaskId ? { ...t, parentId: undefined } : t
-            )
+            // A new root in its parent's group, kept in place; it never takes
+            // a seat from a task already in the Top 3.
+            const nextTasks = detachSubtask(existingDay.tasks, subtaskId)
             return {
               ...prev,
               days: { ...prev.days, [selectedDay]: { ...existingDay, tasks: nextTasks } },
@@ -882,6 +751,8 @@ export function useTaskHandlers(
     handleDragEnd,
     handleDrop,
     handleMoveTask,
+    handleSetPriority,
+    peekDrag,
     handleSubtaskDragStart,
     handleSubtaskDragEnd,
     handleAddTask,

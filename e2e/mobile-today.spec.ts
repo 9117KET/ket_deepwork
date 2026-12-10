@@ -30,11 +30,11 @@ async function openToday(page: Page) {
   await expect(page.getByText(LONG_TITLE_LIST)).toBeVisible()
 }
 
-/** The "Tasks" list card. */
+/** The list card ("Today's list"). */
 function taskList(page: Page) {
   return page
     .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Tasks', exact: true }) })
+    .filter({ has: page.getByRole('heading', { name: "Today's list", exact: true }) })
     .first()
 }
 
@@ -159,9 +159,10 @@ test('nothing on a phone is draggable or asks for a right-click', async ({ page 
 
 test('Move down in the sheet puts the first task below the second', async ({ page }) => {
   await openToday(page)
+  // The High group of the list: Move down stays within it.
   const order = () =>
     taskList(page)
-      .locator('[data-task-id]')
+      .locator('[data-list-group="highPriority"] [data-task-id]')
       .evaluateAll((els) => els.map((el) => el.getAttribute('data-task-id')))
 
   const before = await order()

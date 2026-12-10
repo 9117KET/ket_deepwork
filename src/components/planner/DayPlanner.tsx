@@ -1,7 +1,8 @@
 /**
  * components/planner/DayPlanner.tsx
  *
- * Today: the calendar's day, the Top 3, and one task list — plus the focus
+ * Today: the calendar's day and one priority list (Top 3, High, Medium,
+ * Low) — plus the focus
  * timer and habits beside it on a wide screen, or behind the tab bar on a
  * phone.
  *
@@ -17,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { Link, useSearchParams } from "react-router-dom";
 import {
   FIXED_SECTIONS,
+  type AppState,
   type HabitDefinition,
   type Task,
   type TaskSectionId,
@@ -33,10 +35,24 @@ import {
 import { describeWorkLoss, summarizeTaskWork, taskWithDescendantIds } from "../../domain/workSafety";
 import { normalizeFocusBlockMinutes, suggestedBreakMinutes } from "../../domain/focusBlocks";
 import { computePerHabitStreaks, getAtRiskHabitIds, computeDailyDeepWorkMinutes } from "../../domain/stats";
-import { getOrderedTasksForSection, wouldOverfillTop3 } from "../../domain/taskUtils";
+import { getOrderedTasksForSection } from "../../domain/taskUtils";
+import {
+  dropRoot,
+  EMPTY_GROUP_TEXT,
+  isListEmpty,
+  LIST_GROUP_NAMES,
+  moveToPriority,
+  NEW_TASK_GROUP,
+  planCopyFromDay,
+  priorityCaption,
+  isHeldInTop3,
+  isListGroup,
+  HELD_IN_TOP3_NOTICE,
+  type ListGroupId,
+} from "../../domain/priorityList";
 import { computeDayCompletion } from "../../domain/dayCompletion";
-import { useUndoableActions } from "../../hooks/useUndoableActions";
-import { planCopyFromDay, useTaskHandlers } from "../../hooks/useTaskHandlers";
+import { restoreDayTasks, useUndoableActions } from "../../hooks/useUndoableActions";
+import { useTaskHandlers } from "../../hooks/useTaskHandlers";
 import { useTouchReorder } from "../../hooks/useTouchReorder";
 import { useCoarsePointer } from "../../hooks/useCoarsePointer";
 import { useCalendarDay } from "../../hooks/useCalendarDay";
@@ -57,7 +73,7 @@ import { TaskProgressSheet } from "./TaskProgressSheet";
 import { CompletionClaimPrompt } from "./CompletionClaimPrompt";
 import { DayHeader } from "./DayHeader";
 import { SectionColumn } from "./SectionColumn";
-import { MustDoPinnedHeader } from "./MustDoPinnedHeader";
+import { PriorityList } from "./PriorityList";
 import { CalendarTimeline } from "./CalendarTimeline";
 import { ScheduleSheet, type ScheduleRequest } from "./ScheduleSheet";
 import { AwayBlockClaim } from "./AwayBlockClaim";
@@ -92,9 +108,10 @@ function formatDateLabel(isoDay: string): string {
  */
 const MAX_COMPLETION_CLAIMS = 3;
 
-/** Where new tasks go. The other sections only appear for days that used them. */
-const LIST_SECTION_ID: TaskSectionId = "highPriority";
-const LEGACY_SECTION_IDS: TaskSectionId[] = ["morningRoutine", "mediumPriority", "lowPriority", "nightRoutine", "sideQuest"];
+/** Where new tasks go: High, under the Top 3. */
+const LIST_SECTION_ID: TaskSectionId = NEW_TASK_GROUP;
+/** Sections of older days, shown under the list only when they hold tasks. */
+const LEGACY_SECTION_IDS: TaskSectionId[] = ["morningRoutine", "nightRoutine", "sideQuest"];
 
 export function DayPlanner() {
   const [appState, baseUpdateAppState, isHydrating] = usePersistentState();
@@ -158,7 +175,8 @@ export function DayPlanner() {
     handleDragStart,
     handleDragEnd,
     handleDrop,
-    handleMoveTask,
+    handleSetPriority,
+    peekDrag,
     handleSubtaskDragStart,
     handleSubtaskDragEnd,
     handleAddTask,
@@ -324,20 +342,59 @@ export function DayPlanner() {
   // ── Moving tasks ──────────────────────────────────────────────────────────
   /** Said when a subtask is dropped outside its parent: nothing moved, and why. */
   const SUBTASK_STAYS_NOTICE = "Subtasks stay inside their task. Use Move to another parent.";
-  /** Said when a move would put a fourth task in the Top 3: nothing moved. */
-  const TOP3_FULL_NOTICE = "Top 3 is full. Move one out first.";
-  const handleDropOrRefuse = (sectionId: TaskSectionId, insertIndex: number) => {
-    const result = handleDrop(sectionId, insertIndex);
-    if (result === "refusedSubtask") setBlockNotice(SUBTASK_STAYS_NOTICE);
-    else if (result === "refusedFull") setBlockNotice(TOP3_FULL_NOTICE);
+  /** What a move did, read out by the list's live region ("Moved to Medium."). */
+  const [listAnnouncement, setListAnnouncement] = useState("");
+  /**
+   * Where a task ended up, said after a drop or a priority change. Compared
+   * with where it was, not with what was asked: a High task the rule pulls
+   * into a short Top 3 has moved to the Top 3.
+   */
+  const announceLanding = (next: Task[], taskId: string, from: TaskSectionId) => {
+    const landed = next.find((t) => t.id === taskId)?.sectionId;
+    if (!landed || !isListGroup(landed) || landed === from) return;
+    setListAnnouncement(`Moved to ${LIST_GROUP_NAMES[landed]}.`);
   };
-  /** The sheet's "Move to Top 3" / "Move to Tasks": the task and its subtasks, at the end. */
-  const handleMoveToEnd = (taskId: string, from: TaskSectionId, to: TaskSectionId) => {
-    if (to === "mustDo" && wouldOverfillTop3(dayState.tasks, taskId)) {
-      setBlockNotice(TOP3_FULL_NOTICE);
+  /**
+   * Undo of a move puts back only the open day's task order, never a session
+   * or another day (`restoreDayTasks`); the offer is also voided by any
+   * change from another device (`useUndoableActions`).
+   */
+  const moveDate = selectedDay;
+  const restoreMove = (before: AppState, current: AppState) => restoreDayTasks(before, current, moveDate);
+  /** A drop, by mouse or finger. Undoable: the Top 3 rule may move a task nobody touched. */
+  const handleDropOrRefuse = (sectionId: TaskSectionId, insertIndex: number) => {
+    const payload = peekDrag();
+    const task = payload ? dayState.tasks.find((t) => t.id === payload.taskId) : undefined;
+    const outcome: { result: ReturnType<typeof handleDrop> } = { result: "none" };
+    undoable.run(
+      `Moved “${task?.title ?? "task"}”`,
+      () => {
+        outcome.result = handleDrop(sectionId, insertIndex);
+        return outcome.result === "moved";
+      },
+      restoreMove,
+    );
+    const result = outcome.result;
+    if (result === "refusedSubtask") setBlockNotice(SUBTASK_STAYS_NOTICE);
+    else if (result === "none" && task && isHeldInTop3(dayState.tasks, task.id, sectionId)) {
+      setBlockNotice(HELD_IN_TOP3_NOTICE);
+    } else if (result === "moved" && task) {
+      announceLanding(dropRoot(dayState.tasks, task.id, sectionId, insertIndex), task.id, task.sectionId);
+    }
+  };
+  /** The Priority choice (⋮ menu, phone sheet): to the top of a group, or into the Top 3. */
+  const handleChangePriority = (taskId: string, group: ListGroupId) => {
+    const task = dayState.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    // Three tasks or fewer: every one is the Top 3. Say so rather than do nothing.
+    if (isHeldInTop3(dayState.tasks, taskId, group)) {
+      setBlockNotice(HELD_IN_TOP3_NOTICE);
       return;
     }
-    handleMoveTask(from, taskId, to, Number.MAX_SAFE_INTEGER);
+    const next = moveToPriority(dayState.tasks, taskId, group);
+    if (next === dayState.tasks) return;
+    undoable.run(`Moved “${task.title}” to ${LIST_GROUP_NAMES[group]}`, () => handleSetPriority(taskId, group), restoreMove);
+    announceLanding(next, taskId, task.sectionId);
   };
   // A finger lifts a row from its handle at once, or anywhere else by
   // press-and-hold; a mouse on a touch device uses the handle too. A fine
@@ -516,15 +573,16 @@ export function DayPlanner() {
     }
   }, [undoable.entry, appState.days]);
 
-  // Offered while the list below the Top 3 is still empty. The fill brings
-  // the source's Top 3 into today's empty slots (any left over join the list)
-  // and its list, unticked, without times or logged minutes.
+  // Offered while today's list is still empty (no task in any of its four
+  // groups). The fill brings the source's Top 3 into today's Top 3 (any left
+  // over join High) and its other groups, unticked, without times or logged
+  // minutes, then applies the Top 3 rule.
   // A source with nothing new for today (every root already here) is never
   // offered: the click would do nothing and still leave an Undo behind.
   // Which day: the same weekday first, then yesterday, and when neither has
   // anything, the last day that does (`pickFillSources`).
   const copySources = useMemo(() => {
-    if (dayState.tasks.some((t) => t.sectionId !== "mustDo")) return [];
+    if (!isListEmpty(dayState.tasks)) return [];
     const hasNew = (date: string) =>
       planCopyFromDay(appState.days[date]?.tasks ?? [], dayState.tasks, LIST_SECTION_ID).length > 0;
     const datesWithTasks = Object.keys(appState.days).filter((date) => (appState.days[date]?.tasks.length ?? 0) > 0);
@@ -614,17 +672,17 @@ export function DayPlanner() {
     return grouped;
   }, [dayState.tasks]);
 
-  const listSection = useMemo(
-    () => ({ ...FIXED_SECTIONS.find((s) => s.id === LIST_SECTION_ID)!, title: "Tasks" }),
-    [],
-  );
-  // Days planned before the minimal rewrite keep their sections, so nothing
-  // recorded on them goes out of sight. New days only ever use the one list.
+  // Days planned before the minimal rewrite keep their morning, night and
+  // side-quest sections, so nothing recorded on them goes out of sight. New
+  // days only ever use the one list.
   const legacySections = FIXED_SECTIONS.filter(
     (s) => LEGACY_SECTION_IDS.includes(s.id) && (tasksBySection[s.id]?.length ?? 0) > 0,
   );
 
-  const renderSection = (section: (typeof FIXED_SECTIONS)[number], extra?: { overloadThreshold?: number; addPlaceholder?: string }) => (
+  const renderSection = (
+    section: (typeof FIXED_SECTIONS)[number],
+    extra?: Partial<React.ComponentProps<typeof SectionColumn>>,
+  ) => (
     <SectionColumn
       key={section.id}
       section={section}
@@ -633,12 +691,13 @@ export function DayPlanner() {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
       onDrop={(insertIndex: number) => handleDropOrRefuse(section.id, insertIndex)}
-      onMoveToTop3={(taskId) => handleMoveToEnd(taskId, section.id, "mustDo")}
+      onSetPriority={handleChangePriority}
+      priorityCaption={(taskId) => priorityCaption(dayState.tasks, taskId)}
       touch={touchReorder}
       onSubtaskDragStart={handleSubtaskDragStart}
       onSubtaskDragEnd={handleSubtaskDragEnd}
       onSubtaskDropRefused={() => setBlockNotice(SUBTASK_STAYS_NOTICE)}
-      onAddTask={(title, options) => handleAddTask(section.id, title, options)}
+      onAddTask={LEGACY_SECTION_IDS.includes(section.id) ? (title, options) => handleAddTask(section.id, title, options) : undefined}
       onAddTaskAbove={(taskId) => setTitleAsk({ kind: "above", sectionId: section.id, taskId })}
       onAddTaskBelow={(taskId) => setTitleAsk({ kind: "below", sectionId: section.id, taskId })}
       onAddSubtask={(taskId) => setTitleAsk({ kind: "subtask", sectionId: section.id, taskId })}
@@ -739,44 +798,32 @@ export function DayPlanner() {
               </div>
             )}
           >
-            <MustDoPinnedHeader
-              tasks={tasksBySection.mustDo ?? []}
-              onToggle={handleToggleTask}
-              onAdd={(title, options) => handleAddTask("mustDo", title, options)}
-              onDelete={handleDeleteTaskGuarded}
-              onAbandon={handleAbandonTaskGuarded}
-              onUpdate={(id, patch) => handleUpdateTask(id, patch)}
-              deepWorkSessions={dayState.deepWorkSessions}
-              onStartBlock={handleStartBlock}
-              onOpenProgressSheet={setProgressSheetTaskId}
-              onSchedule={setScheduleTaskId}
-              onDragStart={(taskId) => handleDragStart("mustDo", taskId)}
-              onDragEnd={handleDragEnd}
-              onDropAt={(insertIndex) => handleDropOrRefuse("mustDo", insertIndex)}
-              onMoveToTasks={(taskId) => handleMoveToEnd(taskId, "mustDo", LIST_SECTION_ID)}
-              touch={touchReorder}
-              onMoveUp={(taskId) => handleReorderTask(taskId, "mustDo", "up")}
-              onMoveDown={(taskId) => handleReorderTask(taskId, "mustDo", "down")}
-              draggedTaskId={draggedTask?.sectionId === "mustDo" ? draggedTask.taskId : null}
-              partnerVisible={challengeActive}
+            <PriorityList
+              onAdd={(title, options) => handleAddTask(LIST_SECTION_ID, title, options)}
+              renderGroup={(group) =>
+                renderSection(FIXED_SECTIONS.find((s) => s.id === group)!, {
+                  variant: "group",
+                  emptyText: EMPTY_GROUP_TEXT[group],
+                })
+              }
+              beforeAdd={
+                copySources.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {copySources.map((source) => (
+                      <button
+                        key={source.date}
+                        type="button"
+                        onClick={() => undoable.run(source.undoLabel, () => handleCopyFromDay(source.date, LIST_SECTION_ID))}
+                        className="touch-target-coarse rounded-lg border border-share-outlineVariant/40 bg-share-surfaceContainer px-3 py-1.5 text-xs text-share-onSurface hover:border-share-primary/60 hover:text-share-primary"
+                      >
+                        {source.label}
+                      </button>
+                    ))}
+                  </div>
+                )
+              }
             />
-
-            {copySources.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {copySources.map((source) => (
-                  <button
-                    key={source.date}
-                    type="button"
-                    onClick={() => undoable.run(source.undoLabel, () => handleCopyFromDay(source.date, LIST_SECTION_ID))}
-                    className="touch-target-coarse rounded-lg border border-share-outlineVariant/40 bg-share-surfaceContainer px-3 py-1.5 text-xs text-share-onSurface hover:border-share-primary/60 hover:text-share-primary"
-                  >
-                    {source.label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {renderSection(listSection, { overloadThreshold: 7, addPlaceholder: "Add a task" })}
+            <p className="sr-only" aria-live="polite">{listAnnouncement}</p>
             {legacySections.map((section) => renderSection(section))}
           </ErrorBoundary>
 

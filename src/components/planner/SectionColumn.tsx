@@ -1,24 +1,33 @@
 /**
  * components/planner/SectionColumn.tsx
  *
- * One list of tasks with its add field: reorder by mouse drag, finger drag
- * (press and hold, `useTouchReorder`), the sheet, or Alt+Arrow on the grip;
- * subtasks, progress boxes, and the schedule chip. Time lives in the calendar
- * now, so the list no longer carries a block window, a capacity badge or a
- * "time block ended" prompt — only a nudge when it grows too long to finish.
+ * One list of tasks: reorder by mouse drag, finger drag (press and hold,
+ * `useTouchReorder`), the sheet, or Alt+Arrow on the grip; subtasks, progress
+ * boxes, and the schedule chip.
+ *
+ * Two variants:
+ *  - `card` (the default): a card with a collapsible header and its own add
+ *    field. The morning, night and side-quest sections of older days use it.
+ *  - `group`: one group of Today's list (`PriorityList`): a thin label (an
+ *    `h3` over a hairline) that is also a drop target, no collapse (a stored
+ *    collapse state is ignored), no add field. The Top 3 label carries its
+ *    pips and numbers its rows.
  */
 
 import { useState, useRef, useCallback } from 'react'
 import type { DeepWorkSession, Task, TaskPatch, TaskSection, TaskSectionId } from '../../domain/types'
 import { AddTaskInput, type AddTaskOptions } from './AddTaskInput'
-import { TaskItem, type TaskItemTouch } from './TaskItem'
+import { TaskItem, type TaskItemPriority, type TaskItemTouch } from './TaskItem'
+import { formatMinutes } from '../../domain/taskProgress'
+import { dropLabelFor, isListGroup, LIST_GROUP_NAMES, openMinutesIn, type ListGroupId } from '../../domain/priorityList'
 import {
   emptyListData,
+  groupLabelData,
   rootRowData,
   subtaskRowData,
   type TouchReorder,
 } from '../../hooks/useTouchReorder'
-import { ChevronRight, ChevronDown, AlertTriangle } from 'lucide-react'
+import { ChevronRight, ChevronDown } from 'lucide-react'
 import { getSectionCollapsed, setSectionCollapsed } from '../../storage/uiPrefs'
 
 interface SectionColumnProps {
@@ -32,7 +41,8 @@ interface SectionColumnProps {
   onDragEnd?: () => void
   /** Called when a task is dropped in this section at the given insert index (0 = before first task). */
   onDrop?: (insertIndex: number) => void
-  onAddTask: (title: string, options?: AddTaskOptions) => void
+  /** The card's own add field. A group of Today's list has none (the list has one). */
+  onAddTask?: (title: string, options?: AddTaskOptions) => void
   onAddTaskAbove?: (beforeTaskId: string) => void
   onAddTaskBelow?: (afterTaskId: string) => void
   onAddSubtask?: (parentTaskId: string) => void
@@ -51,11 +61,6 @@ interface SectionColumnProps {
   onReorderSubtask?: (parentId: string, subtaskId: string, insertIndex: number) => void
   /** Open the parent picker for a subtask so the user can move it elsewhere. */
   onRequestMoveSubtask?: (subtaskId: string) => void
-  /**
-   * Max incomplete root tasks before showing an overload nudge.
-   * Undefined = no nudge for this section.
-   */
-  overloadThreshold?: number
   /** The day's deep work sessions, passed down so each task can fill its progress boxes. */
   deepWorkSessions?: DeepWorkSession[]
   /** Start a focus block on a task. */
@@ -66,8 +71,6 @@ interface SectionColumnProps {
   onScheduleTask?: (taskId: string) => void
   /** Placeholder for the add field. */
   addPlaceholder?: string
-  /** Phone sheet: move a root, with its subtasks, to the end of the Top 3. */
-  onMoveToTop3?: (taskId: string) => void
   /** The finger drag shared by every list on Today (`useTouchReorder`). */
   touch?: TouchReorder
   /** A subtask's mouse drag began / ended, so a drop elsewhere can be refused out loud. */
@@ -75,6 +78,34 @@ interface SectionColumnProps {
   onSubtaskDragEnd?: () => void
   /** A subtask was dropped on another parent's subtask. */
   onSubtaskDropRefused?: () => void
+  /** `group`: one group of Today's list, under a thin label. */
+  variant?: 'card' | 'group'
+  /** Said in the empty group's drop zone ("Nothing low today. Drop a task here."). */
+  emptyText?: string
+  /** The Priority control on each root: move it to a group of Today's list. */
+  onSetPriority?: (taskId: string, group: ListGroupId) => void
+  /** The line under a row's Priority choice (`priorityCaption`), if any. */
+  priorityCaption?: (taskId: string) => string | null
+}
+
+/** The Top 3 label's three pips: a seat each, filled when its task is done. */
+function Top3Pips({ roots }: { roots: Task[] }) {
+  const done = roots.slice(0, 3).filter((t) => t.isDone).length
+  return (
+    <>
+      <span className="flex gap-1" aria-hidden>
+        {[0, 1, 2].map((i) => (
+          <span
+            key={i}
+            className={`h-1.5 w-5 rounded-full transition-colors duration-300 motion-reduce:transition-none ${
+              roots[i]?.isDone ? 'bg-share-primary' : 'bg-share-hairline'
+            }`}
+          />
+        ))}
+      </span>
+      <span className="text-xs tabular-nums text-share-onSurfaceDim">{done} of 3 done</span>
+    </>
+  )
 }
 
 type DropPosition = 'above' | 'below'
@@ -99,19 +130,22 @@ export function SectionColumn({
   onAbandonTask,
   onReorderSubtask,
   onRequestMoveSubtask,
-  overloadThreshold,
   deepWorkSessions,
   onStartBlock,
   onOpenProgressSheet,
   onScheduleTask,
   addPlaceholder = 'Add task',
   partnerVisible = false,
-  onMoveToTop3,
   touch,
   onSubtaskDragStart,
   onSubtaskDragEnd,
   onSubtaskDropRefused,
+  variant = 'card',
+  emptyText,
+  onSetPriority,
+  priorityCaption,
 }: SectionColumnProps) {
+  const isGroup = variant === 'group'
   /** What the keyboard reorder last did, read out by the live region. */
   const [announcement, setAnnouncement] = useState('')
   const [dropTarget, setDropTarget] = useState<{ index: number; position: DropPosition } | null>(
@@ -120,13 +154,13 @@ export function SectionColumn({
   const [draggedSubtask, setDraggedSubtask] = useState<{ parentId: string; subtaskId: string } | null>(null)
   const draggedSubtaskRef = useRef<{ parentId: string; subtaskId: string } | null>(null)
   const [subtaskDropTarget, setSubtaskDropTarget] = useState<{ subtaskId: string; position: DropPosition } | null>(null)
-  // A persisted user choice wins over the static default.
-  const [collapsed, setCollapsed] = useState(() => getSectionCollapsed(section.id) ?? defaultCollapsed)
+  // A persisted user choice wins over the static default. A group of Today's
+  // list never collapses: a hidden group would hide where a drop lands.
+  const [collapsedState, setCollapsed] = useState(() => getSectionCollapsed(section.id) ?? defaultCollapsed)
+  const collapsed = isGroup ? false : collapsedState
 
   const rootTasks = tasks.filter((t) => !t.parentId)
-  const incompleteRootCount = rootTasks.filter((t) => !t.isDone).length
   const doneRootCount = rootTasks.filter((t) => t.isDone).length
-  const isOverloaded = overloadThreshold !== undefined && incompleteRootCount > overloadThreshold
 
   const summary = (() => {
     if (rootTasks.length === 0) return null
@@ -229,25 +263,89 @@ export function SectionColumn({
   const rootLineAt =
     touchTarget?.kind === 'root' && touchTarget.sectionId === section.id ? touchTarget.index : null
   const subtaskLine = touchTarget?.kind === 'subtask' ? touchTarget : null
+  /** Where a drag comes from, finger or mouse: a drop here from elsewhere changes its priority. */
+  const dragFrom = touchItem && !touchItem.parentId ? touchItem.sectionId : draggedTask?.sectionId ?? null
+  const crossing = dragFrom != null && dragFrom !== section.id
+  const dropLabel = crossing ? dropLabelFor(section.id) : undefined
+  const groupName = isListGroup(section.id) ? LIST_GROUP_NAMES[section.id] : section.shortTitle ?? section.title
+  /** The label (or the empty zone) is where a drop would land: the top of this group. */
+  const labelTargeted = (draggedTask != null && dropTarget?.index === 0 && tasks.length === 0) || rootLineAt === 0
 
-  /** Alt+Arrow on the grip, with a spoken result ("Moved up. 2 of 5."). */
+  /** Alt+Arrow on the grip, with a spoken result ("Moved up. 2 of 4 in High."). */
   const keyboardMove = (taskId: string, rootIdx: number, rootCount: number, direction: 'up' | 'down') => {
+    const where = ` in ${groupName}.`
     if (direction === 'up') {
-      if (rootIdx <= 0) return setAnnouncement(`Already first. 1 of ${rootCount}.`)
+      if (rootIdx <= 0) return setAnnouncement(`Already first. 1 of ${rootCount}${where}`)
       onMoveTaskUp?.(taskId)
-      setAnnouncement(`Moved up. ${rootIdx} of ${rootCount}.`)
+      setAnnouncement(`Moved up. ${rootIdx} of ${rootCount}${where}`)
     } else {
-      if (rootIdx >= rootCount - 1) return setAnnouncement(`Already last. ${rootCount} of ${rootCount}.`)
+      if (rootIdx >= rootCount - 1) return setAnnouncement(`Already last. ${rootCount} of ${rootCount}${where}`)
       onMoveTaskDown?.(taskId)
-      setAnnouncement(`Moved down. ${rootIdx + 2} of ${rootCount}.`)
+      setAnnouncement(`Moved down. ${rootIdx + 2} of ${rootCount}${where}`)
     }
   }
 
+  // The label is a drop target for a mouse too: a drop on it is the top of the group.
+  const labelDragHandlers = {
+    // Cancelled too, or a drag that re-enters lands on nothing.
+    onDragEnter: (e: React.DragEvent) => {
+      if (draggedTask) e.preventDefault()
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (!draggedTask) return
+      e.preventDefault()
+      try {
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+      } catch {
+        // Some browsers hand over no dataTransfer.
+      }
+      setDropTarget({ index: 0, position: 'above' })
+    },
+    onDragLeave: handleDragLeave,
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault()
+      onDrop?.(0)
+      setDropTarget(null)
+    },
+  }
+
+  const openMinutes = openMinutesIn(tasks)
+  const groupLabel = (
+    <div
+      {...groupLabelData(section.id)}
+      {...labelDragHandlers}
+      data-group-label={section.id}
+      // Children ignore the pointer, so a drag over the label never flickers
+      // between it and its text.
+      className="relative mt-2 flex min-h-9 items-end gap-2 border-b border-share-hairline pb-1.5 touch:min-h-11 [&>*]:pointer-events-none"
+    >
+      <h3
+        className={`text-xs font-bold ${section.id === 'mustDo' ? 'text-share-primary' : 'text-share-onSurfaceVariant'}`}
+      >
+        {groupName}
+      </h3>
+      {section.id === 'mustDo' ? (
+        <span className="flex items-center gap-2 pb-px">
+          <Top3Pips roots={rootTasks} />
+        </span>
+      ) : (
+        openMinutes > 0 && (
+          <span className="ml-auto text-xs tabular-nums text-share-onSurfaceDim">~{formatMinutes(openMinutes)} left</span>
+        )
+      )}
+    </div>
+  )
+
+  const Outer = isGroup ? 'div' : 'section'
   return (
-    <section className="rounded-2xl border border-share-outlineVariant/25 bg-share-surfaceContainerLow p-3 sm:p-4">
-      {/* One 44px-tall target: the button is stretched under the whole header,
+    <Outer
+      className={isGroup ? '' : 'rounded-2xl border border-share-outlineVariant/25 bg-share-surfaceContainerLow p-3 sm:p-4'}
+      data-list-group={isGroup ? section.id : undefined}
+    >
+      {isGroup ? groupLabel : (
+      /* One 44px-tall target: the button is stretched under the whole header,
           and the text on top lets taps fall through to it. The heading stays
-          outside the button so it keeps its own name ("Tasks"). */}
+          outside the button so it keeps its own name. */
       <header className="relative mb-1 flex min-h-11 items-center gap-2">
         <button
           type="button"
@@ -260,24 +358,21 @@ export function SectionColumn({
         </button>
         <h3 className="pointer-events-none relative pl-6 text-[15px] font-semibold text-share-onBg">{section.title}</h3>
         {summary && <span className="pointer-events-none relative text-xs text-share-onSurfaceDim">{summary}</span>}
-        {isOverloaded && (
-          <span
-            className="pointer-events-none relative ml-auto flex items-center gap-1 rounded bg-share-tertiary/15 px-1.5 py-0.5 text-caption font-medium text-share-tertiary"
-            title={`${incompleteRootCount} incomplete tasks - trim to stay focused`}
-          >
-            <AlertTriangle className="h-3 w-3" /> {incompleteRootCount} open
-          </span>
-        )}
       </header>
-      {!collapsed && <div className="space-y-1">
+      )}
+      {!collapsed && <div className={isGroup ? 'space-y-1 pt-1' : 'space-y-1'}>
         {tasks.length === 0 ? (
           <div
             {...emptyListData(section.id)}
-            className={`min-h-[2.5rem] rounded-md border border-dashed ${
-              (draggedTask && dropTarget !== null) || rootLineAt === 0
+            data-testid={section.id === 'mustDo' ? 'top3-empty-drop' : undefined}
+            className={`min-h-[2.75rem] rounded-md border border-dashed px-2 ${
+              (draggedTask && dropTarget !== null) || labelTargeted
                 ? 'border-share-primary/70 bg-share-primary/5'
-                : 'border-transparent'
+                : isGroup
+                  ? 'border-share-outlineVariant/40'
+                  : 'border-transparent'
             } flex items-center justify-center`}
+            onDragEnter={(e) => e.preventDefault()}
             onDragOver={(e) => {
               e.preventDefault()
               e.dataTransfer.dropEffect = 'move'
@@ -290,7 +385,9 @@ export function SectionColumn({
               setDropTarget(null)
             }}
           >
-            <p className="text-xs italic text-share-onSurfaceVariant/60">Nothing here yet.</p>
+            <p className="pointer-events-none text-xs text-share-onSurfaceVariant/70">
+              {dropLabel && ((draggedTask && dropTarget !== null) || labelTargeted) ? dropLabel : (emptyText ?? 'Nothing here yet.')}
+            </p>
           </div>
         ) : (() => {
           const roots = tasks.filter((t) => !t.parentId)
@@ -325,6 +422,14 @@ export function SectionColumn({
                 }
               }
             }
+            const priority: TaskItemPriority | undefined =
+              !task.parentId && onSetPriority
+                ? {
+                    current: isListGroup(section.id) ? section.id : null,
+                    onChange: (group) => onSetPriority(task.id, group),
+                    caption: priorityCaption?.(task.id) ?? null,
+                  }
+                : undefined
             const parentAfterIndex = task.parentId
               ? (rootBounds.get(task.parentId)?.after ?? tasks.length)
               : index + 1
@@ -333,9 +438,10 @@ export function SectionColumn({
                 key={task.id}
                 task={task}
                 touch={rowTouch}
-                onMoveToTop3={
-                  !task.parentId && onMoveToTop3 ? () => onMoveToTop3(task.id) : undefined
-                }
+                rank={isGroup && section.id === 'mustDo' && rootIdx >= 0 ? rootIdx + 1 : undefined}
+                rankColumn={isGroup}
+                dropLabel={dropLabel}
+                priority={priority}
                 onKeyboardMove={
                   !task.parentId && (onMoveTaskUp || onMoveTaskDown)
                     ? (direction) => keyboardMove(task.id, rootIdx, roots.length, direction)
@@ -408,8 +514,8 @@ export function SectionColumn({
           })
         })()}
       </div>}
-      {!collapsed && <AddTaskInput placeholder={addPlaceholder} onAdd={onAddTask} />}
+      {!collapsed && !isGroup && onAddTask && <AddTaskInput placeholder={addPlaceholder} onAdd={onAddTask} />}
       <p className="sr-only" aria-live="polite">{announcement}</p>
-    </section>
+    </Outer>
   )
 }

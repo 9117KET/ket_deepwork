@@ -10,7 +10,7 @@
  * grow back into a four-screen scroll. They are the ones that fail first if
  * someone reintroduces a month-scale card onto the day.
  *
- * The rest pin the shape of each screen: Today is one "Tasks" list with every
+ * The rest pin the shape of each screen: Today is one list ("Today's list") with every
  * open task one tap from the calendar (there is no NOW card since the minimal
  * rewrite), Focus is the countdown alone once a block runs, Habits shows seven
  * days per row,
@@ -161,7 +161,7 @@ test.describe('mobile destinations', () => {
 
   test('Today shows one task list, each open task one tap from the calendar', async ({ page }) => {
     await openPlanner(page)
-    await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: "Today's list", exact: true })).toBeVisible()
     await expect(page.locator('label').getByText('Write the sync design doc', { exact: true })).toBeVisible()
     // Days planned before the rewrite keep their old sections rather than hiding tasks.
     await expect(page.locator('label').getByText('Reply to the funding email', { exact: true })).toBeVisible()

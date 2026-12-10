@@ -123,7 +123,7 @@ test('dragging a task by its body reorders it (no crash)', async ({ page }) => {
   ])
   await openPlanner(page)
   await dismissModals(page)
-  await expandSection(page, 'Tasks')
+  await expandSection(page, "Today's list")
   await page.getByText('AAA', { exact: true }).waitFor({ timeout: 10_000 })
 
   expect(await readOrder(page)).toEqual(['AAA', 'BBB', 'CCC'])
@@ -140,7 +140,7 @@ test('clicking a task checkbox toggles it instead of starting a drag', async ({ 
   await seed(page, [{ id: 'A', title: 'AAA', sectionId: 'highPriority', isDone: false }])
   await openPlanner(page)
   await dismissModals(page)
-  await expandSection(page, 'Tasks')
+  await expandSection(page, "Today's list")
   const checkbox = page.getByRole('checkbox').first()
   await checkbox.waitFor({ timeout: 10_000 })
   await checkbox.click()

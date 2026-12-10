@@ -110,7 +110,7 @@ test.describe('scheduling without a calendar connection', () => {
 
 test('guests see no calendar card, signed-out is not "disconnected"', async ({ page }) => {
   await seedAndOpen(page)
-  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: "Today's list", exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Calendar' })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Connect calendar' })).toHaveCount(0)
 })
@@ -129,7 +129,7 @@ test('the weekly deep work goal is edited on Review and kept', async ({ page }) 
 test('old links land on the planner', async ({ page }) => {
   await seedAndOpen(page, '/finance')
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: "Today's list", exact: true })).toBeVisible()
 })
 
 test.describe('installable', () => {
