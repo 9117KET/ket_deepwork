@@ -11,7 +11,7 @@
 import { useRef, useState } from 'react'
 import { buildShareText, type ChallengeProgress, type ChallengeSummary } from '../../domain/challenge'
 import { challengeErrorMessage, checkIn, shareText, type ShareOutcome } from '../../services/challengeService'
-import { resolveDontTexts } from '../../domain/challengeCommitments'
+import { checkinSheetMarks, resolveDontTexts } from '../../domain/challengeCommitments'
 import { audienceNoun, capitalize } from '../../domain/challengeGroup'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { Sheet, sheetPrimaryButton, sheetQuietButton } from '../ui/Sheet'
@@ -36,8 +36,15 @@ interface CheckinSheetProps {
 
 export function CheckinSheet({ challengeId, challengeName, goals, donts, displayName, progress, date, summary, existing, otherCount = 1, onClose }: CheckinSheetProps) {
   const [note, setNote] = useState(existing?.note ?? '')
-  const [broken, setBroken] = useState<Set<string>>(() => new Set(existing?.dontsBroken ?? []))
-  const [kept, setKept] = useState<Set<string>>(() => new Set(existing?.goalsKept ?? []))
+  // Null until the person touches that kind here; until then the sheet follows
+  // the day's saved marks, live (a dashboard tap can land after it opened).
+  const [localBroken, setLocalBroken] = useState<Set<string> | null>(null)
+  const [localKept, setLocalKept] = useState<Set<string> | null>(null)
+  const { kept, broken, payload } = checkinSheetMarks({
+    goalsOffered: goals.length > 0,
+    saved: existing,
+    local: { ...(localKept ? { kept: localKept } : {}), ...(localBroken ? { broken: localBroken } : {}) },
+  })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
@@ -51,8 +58,8 @@ export function CheckinSheet({ challengeId, challengeName, goals, donts, display
     else next.add(id)
     return next
   }
-  const toggle = (id: string) => setBroken((prev) => flip(prev, id))
-  const toggleKept = (id: string) => setKept((prev) => flip(prev, id))
+  const toggle = (id: string) => setLocalBroken(flip(broken, id))
+  const toggleKept = (id: string) => setLocalKept(flip(kept, id))
 
   const submit = async () => {
     setBusy(true)
@@ -62,9 +69,8 @@ export function CheckinSheet({ challengeId, challengeName, goals, donts, display
         date,
         summary,
         note: note.trim() || undefined,
-        dontsBroken: [...broken],
-        // Only with goals on offer; left out, the day's marks stay as they were.
-        ...(goals.length > 0 ? { goalsKept: [...kept] } : {}),
+        // Goals only when touched here: left out, the day's marks stay.
+        ...payload,
       })
       setDone(true)
     } catch (e) {

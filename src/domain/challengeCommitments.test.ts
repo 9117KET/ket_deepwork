@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   activeCommitments,
   activeDonts,
+  checkinSheetMarks,
   commitDraft,
   commitmentsToRows,
   dontsToRows,
@@ -141,5 +142,32 @@ describe('rows', () => {
   })
   test('texts round-trip through rows', () => {
     expect(rowsToTexts(textsToRows(['A', ' ', ' B ']))).toEqual(['A', 'B'])
+  })
+})
+
+describe('checkinSheetMarks: the sheet never undoes a mark it did not change', () => {
+  test('untouched: shows the latest saved marks, and sends no goals', () => {
+    const m = checkinSheetMarks({ goalsOffered: true, saved: { goalsKept: ['g1'], dontsBroken: ['d1'] }, local: null })
+    expect([...m.kept]).toEqual(['g1'])
+    expect([...m.broken]).toEqual(['d1'])
+    expect(m.payload).toEqual({ dontsBroken: ['d1'] })
+  })
+  test('a mark saved after the sheet opened shows up while untouched', () => {
+    const before = checkinSheetMarks({ goalsOffered: true, saved: { goalsKept: [] }, local: null })
+    const after = checkinSheetMarks({ goalsOffered: true, saved: { goalsKept: ['g1'] }, local: null })
+    expect([...before.kept]).toEqual([])
+    expect([...after.kept]).toEqual(['g1'])
+  })
+  test('touched goals are sent as the sheet shows them', () => {
+    const m = checkinSheetMarks({ goalsOffered: true, saved: { goalsKept: ['g1'] }, local: { kept: new Set<string>() } })
+    expect(m.payload).toEqual({ dontsBroken: [], goalsKept: [] })
+  })
+  test('touched don’ts are sent as the sheet shows them; goals still left out', () => {
+    const m = checkinSheetMarks({ goalsOffered: true, saved: { goalsKept: ['g1'], dontsBroken: [] }, local: { broken: new Set(['d2']) } })
+    expect(m.payload).toEqual({ dontsBroken: ['d2'] })
+  })
+  test('no goals on offer: goals are never sent', () => {
+    const m = checkinSheetMarks({ goalsOffered: false, saved: null, local: { kept: new Set(['x']) } })
+    expect(m.payload).toEqual({ dontsBroken: [] })
   })
 })
