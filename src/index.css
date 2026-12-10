@@ -7,6 +7,7 @@
     color-scheme: dark;
     /* One name for the left inset, so a test can stand in for a notch. */
     --safe-left: env(safe-area-inset-left, 0px);
+    --safe-top: env(safe-area-inset-top, 0px);
   }
 
   body {
@@ -85,6 +86,49 @@
   .px-safe {
     padding-left: var(--safe-left);
     padding-right: env(safe-area-inset-right);
+  }
+
+  /* Today's day header (date, day stepper, gauge) stays pinned while the day
+     scrolls. Sticky, not fixed, so it needs no spacer and works in either
+     scroller: the window on a phone, <main> from md up. Its opaque ground is a
+     pseudo-element that bleeds 0.5rem above and below and 1rem to each side,
+     so at rest it covers only page padding and the gap to the next block and
+     the layout is unchanged. Once stuck (data-stuck, from useStuck) the ground
+     also fills the notch above it and draws a hairline: the scroll edge.
+     z-30 keeps it under menus, the tab bar (z-[60]), toasts (z-70) and sheets
+     (z-[80]). */
+  .sticky-day-header {
+    position: sticky;
+    top: calc(var(--safe-top) + 0.5rem);
+    z-index: 30;
+  }
+  .sticky-day-header::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: -0.5rem -1rem;
+    background: theme('colors.share.bg');
+  }
+  .sticky-day-header[data-stuck]::before {
+    top: calc(-0.5rem - var(--safe-top));
+    border-bottom: 1px solid theme('colors.share.hairline');
+  }
+  @media (max-height: 500px) {
+    .sticky-day-header {
+      top: calc(var(--safe-top) + 0.25rem);
+    }
+    .sticky-day-header::before {
+      inset: -0.25rem -1rem;
+    }
+    .sticky-day-header[data-stuck]::before {
+      top: calc(-0.25rem - var(--safe-top));
+    }
+  }
+  /* Keyboard focus and scrollIntoView land below the pinned header, not
+     under it (WCAG 2.4.11). */
+  html:has(.sticky-day-header),
+  main:has(.sticky-day-header) {
+    scroll-padding-top: 8rem;
   }
 
   /* The sidebar is fixed, so it cannot inherit px-safe. The inset is added to

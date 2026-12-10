@@ -12,6 +12,11 @@
  * Everything else that used to live here (depth philosophy, close-day,
  * a Today/Review toggle, a full-width progress bar) cost a phone ~120px of
  * height before the first task, and none of it changed what you do next.
+ *
+ * The header is pinned while the day scrolls (`.sticky-day-header` in
+ * DayPlanner). On a landscape phone (`short:`) the gauge shares the status
+ * line instead of taking its own row, so the pinned header and the chrome
+ * above it stay under 30% of a 390px-tall screen.
  */
 
 import { Flame, Timer, Flag, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -65,12 +70,12 @@ function DayGauge({ completion }: { completion: DayCompletion }) {
       aria-valuemax={100}
       aria-valuetext={valueText}
       data-testid="day-gauge"
-      className="order-last flex w-full basis-full flex-col gap-1"
+      className="order-last flex w-full basis-full flex-col gap-1 short:w-auto short:min-w-[12rem] short:flex-1 short:basis-auto short:flex-row short:items-center short:gap-2"
     >
       {/* The day drawn as its blocks: one segment per 30 planned minutes
           (at most 16, then each segment stands for an equal share), filling
           left to right as the planned time is done. */}
-      <span aria-hidden data-testid="day-gauge-strip" className="flex h-2 gap-[3px]">
+      <span aria-hidden data-testid="day-gauge-strip" className="flex h-2 gap-[3px] short:min-w-0 short:flex-1">
         {Array.from({ length: segments }, (_, index) => {
           const fill = Math.min(1, Math.max(0, (done - index * perSegment) / perSegment))
           return (
@@ -80,7 +85,7 @@ function DayGauge({ completion }: { completion: DayCompletion }) {
           )
         })}
       </span>
-      <span data-testid="day-gauge-text">
+      <span data-testid="day-gauge-text" className="short:shrink-0 short:whitespace-nowrap">
         <span className="font-medium text-share-onBg">{formatLength(done)}</span> of{' '}
         <span className="font-medium text-share-onBg">{formatLength(planned)}</span> done · {percent}%
         {unestimated > 0 && (
