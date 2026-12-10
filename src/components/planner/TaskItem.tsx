@@ -18,7 +18,7 @@
  *    drag-and-drop.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { DeepWorkSession, Task, TaskPatch } from '../../domain/types'
 import { computeTaskProgress, formatMinutes } from '../../domain/taskProgress'
 import { ArrowUp, ArrowDown, MoreVertical } from 'lucide-react'
@@ -31,6 +31,9 @@ import { DragHandle } from './DragHandle'
 import { useFocusBlocks } from './focusBlockContext'
 import { useCoarsePointer } from '../../hooks/useCoarsePointer'
 import { LIFTED_ROW_CLASS, type TouchRowBinding } from '../../hooks/useTouchReorder'
+import { LIST_GROUP_IDS, LIST_GROUP_NAMES, type PriorityChoice } from '../../domain/priorityList'
+
+export type TaskItemPriority = PriorityChoice
 
 interface TaskItemProps {
   task: Task
@@ -67,8 +70,17 @@ interface TaskItemProps {
   onOpenProgressSheet?: () => void
   /** Open the schedule sheet: put this task on the calendar. */
   onSchedule?: () => void
-  /** Phone sheet: move this root, with its subtasks, to the end of the Top 3. */
-  onMoveToTop3?: () => void
+  /** Root rows: the Priority choice (⋮ menu on a desktop, the sheet on a phone). */
+  priority?: TaskItemPriority
+  /** A Top 3 row's rank, 1 to 3, shown between the handle and the checkbox. */
+  rank?: number
+  /**
+   * Rows of Today's list keep the rank's column even without a rank, so every
+   * checkbox in the four groups sits in one column.
+   */
+  rankColumn?: boolean
+  /** What the drop line says when a drop here would change the task's priority. */
+  dropLabel?: string
   /** Desktop grip: Alt+ArrowUp / Alt+ArrowDown move the row one step. */
   onKeyboardMove?: (direction: 'up' | 'down') => void
   /** Phone: the press-and-hold drag (`useTouchReorder`) and what it draws here. */
@@ -88,8 +100,11 @@ export interface TaskItemTouch {
 /** A mouse drag never starts on a control: it would steal the click. */
 const NO_DRAG_SELECTOR = 'input, select, textarea, button, a'
 
-/** The insertion line a drag shows between rows. */
-export function DropLine({ edge }: { edge: 'top' | 'bottom' }) {
+/**
+ * The insertion line a drag shows between rows. With a `label` it also says
+ * what the drop does ("Drop to make it Medium"), when it changes the group.
+ */
+export function DropLine({ edge, label }: { edge: 'top' | 'bottom'; label?: string }) {
   return (
     <div
       aria-hidden
@@ -97,16 +112,41 @@ export function DropLine({ edge }: { edge: 'top' | 'bottom' }) {
       className={`pointer-events-none absolute inset-x-0 z-[56] h-1 rounded-full bg-share-primary ${
         edge === 'top' ? '-top-[3px]' : '-bottom-[3px]'
       }`}
-    />
+    >
+      {label && (
+        <span
+          data-drop-label
+          className="absolute right-2 top-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-share-primary px-2 py-0.5 text-caption font-bold text-share-onPrimary"
+        >
+          {label}
+        </span>
+      )}
+    </div>
   )
 }
 
 /**
- * A phone row with no handle (no finger drag wired, or the Top 3's all-done
- * list) holds the handle's place, so its checkbox and title line up with the
- * rows that have one.
+ * The rank of a Top 3 row, between the handle and the checkbox. Without a
+ * value it is the empty column every other row of the list keeps.
  */
-export function PhoneHandleSpacer() {
+function Rank({ value, className = '' }: { value?: number; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      data-rank={value !== undefined ? '' : undefined}
+      data-rank-column=""
+      className={`w-4 shrink-0 text-center text-xs font-bold tabular-nums text-share-primary ${className}`}
+    >
+      {value}
+    </span>
+  )
+}
+
+/**
+ * A phone row with no handle (no finger drag wired) holds the handle's place,
+ * so its checkbox and title line up with the rows that have one.
+ */
+function PhoneHandleSpacer() {
   return <span aria-hidden className="-mr-1 w-11 shrink-0" />
 }
 
@@ -135,13 +175,17 @@ export function TaskItem({
   onStartBlock,
   onOpenProgressSheet,
   onSchedule,
-  onMoveToTop3,
+  priority,
+  rank,
+  rankColumn = false,
+  dropLabel,
   onKeyboardMove,
   touch,
   partnerVisible = false,
 }: TaskItemProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const menuId = useId()
   const isCoarse = useCoarsePointer()
   const [isEditing, setIsEditing] = useState(false)
   const [draftTitle, setDraftTitle] = useState(task.title)
@@ -247,8 +291,9 @@ export function TaskItem({
   // Keep the menu inside the viewport: the menu is min-w-[10rem] (160px) and its
   // height grows with the number of items, so clamp against estimated dimensions.
   const clampMenu = (x: number, y: number) => {
-    const MENU_WIDTH = 160
-    const MENU_HEIGHT = 320
+    const MENU_WIDTH = 224
+    // Room for every item, the four Priority choices included.
+    const MENU_HEIGHT = 480
     const PAD = 8
     const maxX = Math.max(PAD, window.innerWidth - MENU_WIDTH - PAD)
     const maxY = Math.max(PAD, window.innerHeight - MENU_HEIGHT - PAD)
@@ -396,7 +441,7 @@ export function TaskItem({
           touch ? 'select-none [-webkit-touch-callout:none]' : ''
         } ${touch?.lifted ? LIFTED_ROW_CLASS : ''}`}
       >
-        {touch?.lineAbove && <DropLine edge="top" />}
+        {touch?.lineAbove && <DropLine edge="top" label={dropLabel} />}
         <div className="group flex items-center gap-1">
           {/* Leading, as on the desktop row: the handle is the first thing in
               every row. A finger on it lifts the row at once (no hold);
@@ -413,6 +458,9 @@ export function TaskItem({
           ) : (
             <PhoneHandleSpacer />
           )}
+          {/* Under 360px (a Fold cover) the column would cost the title its
+              last readable width, so the rank moves into the title there. */}
+          {(rank !== undefined || rankColumn) && <Rank value={rank} className="[@media(max-width:359px)]:hidden" />}
           <TouchCheckbox checked={task.isDone} onChange={onToggle} label={task.title} />
           {/* Tapping the title opens the action sheet: the title is the
               biggest thing on the row, and the sheet shows it in full. */}
@@ -423,7 +471,19 @@ export function TaskItem({
               aria-haspopup="dialog"
               className="flex min-h-11 min-w-0 flex-1 flex-col justify-center py-1.5 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-share-primary"
             >
-              <span className={`line-clamp-2 break-words text-[15px] leading-snug ${titleTone}`}>{task.title}</span>
+              {/* The narrow-screen rank is drawn by ::before, so it never
+                  becomes part of the title's text or its accessible name;
+                  inline-block keeps a done row's strike-through off it. */}
+              <span
+                data-rank-inline={rank}
+                className={`line-clamp-2 break-words text-[15px] leading-snug ${titleTone} ${
+                  rank !== undefined
+                    ? "[@media(max-width:359px)]:before:mr-1.5 [@media(max-width:359px)]:before:inline-block [@media(max-width:359px)]:before:text-xs [@media(max-width:359px)]:before:font-bold [@media(max-width:359px)]:before:tabular-nums [@media(max-width:359px)]:before:text-share-primary [@media(max-width:359px)]:before:content-[attr(data-rank-inline)_/_'']"
+                    : ''
+                }`}
+              >
+                {task.title}
+              </span>
               {(task.isShallow || (task.isPrivate && partnerVisible)) && (
                 <span className="mt-0.5 flex items-center gap-1">{badges}</span>
               )}
@@ -481,8 +541,9 @@ export function TaskItem({
           )}
         </div>
         {progress && (
-          // Handle 44 - 4 + gap 4, checkbox 44, gap 4: the title's left edge.
-          <div className="pl-[92px] pr-2">
+          // Handle 44 - 4 + gap 4, checkbox 44, gap 4: the title's left edge;
+          // the rank column adds its 16px and a gap.
+          <div className={`${rank !== undefined || rankColumn ? 'pl-[92px] [@media(min-width:360px)]:pl-[112px]' : 'pl-[92px]'} pr-2`}>
             <TaskProgressBar progress={progress} taskId={task.id} onOpen={onOpenProgressSheet} />
           </div>
         )}
@@ -499,7 +560,7 @@ export function TaskItem({
             showReorder={!isSubtask && (onMoveUp !== undefined || onMoveDown !== undefined)}
             onMoveUp={onMoveUp}
             onMoveDown={onMoveDown}
-            onMoveToTop3={isSubtask ? undefined : onMoveToTop3}
+            priority={isSubtask ? undefined : priority}
             onAddSubtask={isSubtask ? undefined : onAddSubtask}
             onMoveToAnotherParent={isSubtask ? onMoveToAnotherParent : undefined}
             onUpdateTask={onUpdateTask}
@@ -508,7 +569,7 @@ export function TaskItem({
             onDelete={onDelete}
           />
         )}
-        {touch?.lineBelow && <DropLine edge="bottom" />}
+        {touch?.lineBelow && <DropLine edge="bottom" label={dropLabel} />}
       </div>
     )
   }
@@ -535,12 +596,7 @@ export function TaskItem({
   // ── Desktop (fine pointer): grip, popup menu, chips, drag ────────────────
   return (
     <div className={`relative ${isSubtask ? 'ml-6 border-l-2 border-share-hairline pl-2' : ''}`}>
-      {showDropAbove && (
-        <div
-          className="absolute left-0 right-0 top-0 h-0.5 rounded-full bg-share-primary"
-          aria-hidden
-        />
-      )}
+      {showDropAbove && <DropLine edge="top" label={dropLabel} />}
       <div
         tabIndex={0}
         draggable={isReorderable}
@@ -567,6 +623,7 @@ export function TaskItem({
             aria-keyshortcuts={onKeyboardMove ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           />
         ) : null}
+        {(rank !== undefined || rankColumn) && <Rank value={rank} />}
         {/* Fine pointer only (this branch never renders under a finger): the
             hover reveal below needs a cursor to work. */}
         {showContextMenu && (
@@ -664,7 +721,7 @@ export function TaskItem({
       {menu && (
         <div
           ref={menuRef}
-          className="fixed z-[70] min-w-[10rem] rounded-md border border-share-outlineVariant/50 bg-share-surfaceContainerHigh py-1 shadow-xl shadow-black/30"
+          className="fixed z-[70] max-h-[calc(100dvh-1rem)] min-w-[10rem] overflow-y-auto overscroll-contain rounded-md border border-share-outlineVariant/50 bg-share-surfaceContainerHigh py-1 shadow-xl shadow-black/30"
           style={{ left: menu.x, top: menu.y }}
           role="menu"
         >
@@ -739,15 +796,33 @@ export function TaskItem({
               Add subtask
             </button>
           )}
-          {onMoveToTop3 && !isSubtask && (
-            <button
-              type="button"
-              role="menuitem"
-              className="w-full px-3 py-1.5 text-left text-sm text-share-onSurface hover:bg-share-surfaceContainerHighest"
-              onClick={() => closeAnd(onMoveToTop3)}
-            >
-              Move to Top 3
-            </button>
+          {priority && !isSubtask && (
+            <div role="group" aria-labelledby={`priority-label-${task.id}`} className="border-y border-share-outlineVariant/30 py-1">
+              <p id={`priority-label-${task.id}`} role="presentation" className="px-3 pb-0.5 pt-1 text-caption font-bold text-share-onSurfaceDim">
+                Priority
+              </p>
+              {LIST_GROUP_IDS.map((group) => (
+                <button
+                  key={group}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={priority.current === group}
+                  aria-describedby={priority.caption ? `${menuId}-push` : undefined}
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-share-surfaceContainerHighest ${
+                    priority.current === group ? 'font-semibold text-share-primary' : 'text-share-onSurface'
+                  }`}
+                  onClick={() => closeAnd(priority.current === group ? undefined : () => priority.onChange(group))}
+                >
+                  <span aria-hidden className="w-3 text-center">{priority.current === group ? '✓' : ''}</span>
+                  {LIST_GROUP_NAMES[group]}
+                </button>
+              ))}
+              {priority.caption && (
+                <p id={`${menuId}-push`} role="presentation" className="max-w-[14rem] px-3 pb-1 pt-0.5 text-caption text-share-onSurfaceDim">
+                  {priority.caption}
+                </p>
+              )}
+            </div>
           )}
           {onMoveToAnotherParent && (
             <button
@@ -781,12 +856,7 @@ export function TaskItem({
           )}
         </div>
       )}
-      {showDropBelow && (
-        <div
-          className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-share-primary"
-          aria-hidden
-        />
-      )}
+      {showDropBelow && <DropLine edge="bottom" label={dropLabel} />}
     </div>
   )
 }

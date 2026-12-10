@@ -144,7 +144,7 @@ async function openPlanner(page: Page) {
   // keeps these tests independent of the hour they run at.
   const expand = page
     .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Tasks', exact: true }) })
+    .filter({ has: page.getByRole('heading', { name: "Today's list", exact: true }) })
     .first()
     .getByRole('button', { name: 'Expand section' })
   if (await expand.count()) {
@@ -463,9 +463,10 @@ test('undo goes away once something else changes, rather than reverting it', asy
 
 test('undo puts back a whole copied day in one go', async ({ page }) => {
   await seed(page, {
-    // The fill row only offers itself when the day has no ordinary tasks yet,
-    // so today holds a MUST (which is never copied) and nothing else.
-    tasks: [{ id: 't1', title: 'Today MUST', sectionId: 'mustDo' }],
+    // The fill only offers itself while today's list is empty (no task in
+    // the Top 3, High, Medium or Low; since 9 Dec 2026 a Top 3 task counts),
+    // so today holds one task in an older day's morning section and nothing else.
+    tasks: [{ id: 't1', title: 'Morning stretch', sectionId: 'morningRoutine' }],
     previousDayTasks: [
       { id: 'p1', title: 'Yesterday one', sectionId: 'highPriority' },
       { id: 'p2', title: 'Yesterday two', sectionId: 'mediumPriority' },
@@ -474,7 +475,8 @@ test('undo puts back a whole copied day in one go', async ({ page }) => {
   })
   await openPlanner(page)
 
-  const before = (await readState(page)).days[todayIso()].tasks.length
+  const beforeTasks = (await readState(page)).days[todayIso()].tasks
+  const before = beforeTasks.length
   expect(before).toBe(1)
 
   const copyBtn = page.getByRole('button', { name: /Fill from|Copy from|Yesterday/i }).first()
@@ -492,5 +494,5 @@ test('undo puts back a whole copied day in one go', async ({ page }) => {
   expect(
     (await readState(page)).days[todayIso()].tasks,
     'one Undo takes the whole copied day back out',
-  ).toHaveLength(before)
+  ).toEqual(beforeTasks)
 })

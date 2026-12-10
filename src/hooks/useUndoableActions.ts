@@ -18,6 +18,12 @@
  * prevent — so the offer is withdrawn the moment anything else touches the
  * state, rather than silently clobbering it. That is why the hook owns the
  * update gateway: a change it cannot see is a change that could be destroyed.
+ * A change it did not make (a remote merge from another device) is spotted
+ * when it arrives (`isForeignChange`) and voids the offer the same way.
+ *
+ * A move is narrower still: its Undo puts back only that day's task order
+ * (`restoreDayTasks`), so even in the worst case it cannot take away a session
+ * or touch another day.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -31,6 +37,11 @@ export interface UndoEntry {
   label: string
   /** The state to go back to. */
   before: AppState
+  /**
+   * How to go back, when not the whole snapshot: given the snapshot and the
+   * current state, the state to restore. Moves use `restoreDayTasks`.
+   */
+  restore?: (before: AppState, current: AppState) => AppState
   /**
    * The mutation count this offer is valid against. Any further change moves
    * the counter past it and voids the offer.
@@ -49,6 +60,38 @@ export function isUndoStale(entry: UndoEntry | null, currentVersion: number): bo
   return entry.validAtVersion !== currentVersion
 }
 
+/**
+ * Undo of a move: that day's `tasks` from the snapshot, over the current
+ * state. Sessions, habits and every other day stay as they are now, so a
+ * block recorded after the move (on this device or another) survives.
+ */
+export function restoreDayTasks(before: AppState, current: AppState, date: string): AppState {
+  const was = before.days[date]
+  if (!was) return current
+  const now = current.days[date] ?? was
+  return { ...current, days: { ...current.days, [date]: { ...now, tasks: was.tasks } } }
+}
+
+/**
+ * True when `next` holds a change that `prev` did not and that is more than
+ * bookkeeping: a day replaced or added, or a setting changed. `activeDays` is
+ * derived from the days, and a remote pass that applied nothing still copies
+ * the `days` map, so neither counts.
+ */
+export function isForeignChange(prev: AppState, next: AppState): boolean {
+  if (prev === next) return false
+  const prevDays = prev.days ?? {}
+  const nextDays = next.days ?? {}
+  const dates = new Set([...Object.keys(prevDays), ...Object.keys(nextDays)])
+  for (const date of dates) if (prevDays[date] !== nextDays[date]) return true
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<keyof AppState>
+  for (const key of keys) {
+    if (key === 'days' || key === 'activeDays') continue
+    if (prev[key] !== next[key]) return true
+  }
+  return false
+}
+
 export interface UndoableActions {
   /**
    * The update gateway the planner must use for **every** mutation, undoable
@@ -57,8 +100,16 @@ export interface UndoableActions {
   update: (updater: (prev: AppState) => AppState) => void
   /** The live offer, or null when there is nothing to undo. */
   entry: UndoEntry | null
-  /** Wrap a destructive action so the state before it can be restored. */
-  run: (label: string, action: () => void) => void
+  /**
+   * Wrap a destructive action so the state before it can be restored. An
+   * action that returns `false` did nothing, and leaves no offer. `restore`
+   * narrows what Undo puts back (see `UndoEntry.restore`).
+   */
+  run: (
+    label: string,
+    action: () => void | boolean,
+    restore?: (before: AppState, current: AppState) => AppState,
+  ) => void
   /** Put the state back. No-op once stale. */
   undo: () => void
   /** Withdraw the offer without restoring. */
@@ -88,7 +139,14 @@ export function useUndoableActions(
    */
   const stateRef = useRef(appState)
   const entryRef = useRef<UndoEntry | null>(entry)
+  /** Every state this hook's own updates produced; anything else is foreign. */
+  const ownStates = useRef(new WeakSet<AppState>())
   useEffect(() => {
+    // A state the planner did not produce (a remote merge, another device's
+    // edit) moves the counter, so a pending offer can never restore over it.
+    if (!ownStates.current.has(appState) && isForeignChange(stateRef.current, appState)) {
+      versionRef.current += 1
+    }
     stateRef.current = appState
   }, [appState])
   useEffect(() => {
@@ -98,18 +156,27 @@ export function useUndoableActions(
   const update = useCallback(
     (updater: (prev: AppState) => AppState) => {
       versionRef.current += 1
-      baseUpdate(updater)
+      baseUpdate((prev) => {
+        const next = updater(prev)
+        ownStates.current.add(next)
+        return next
+      })
     },
     [baseUpdate],
   )
 
-  const run = useCallback((label: string, action: () => void) => {
-    const before = stateRef.current
-    action()
-    // The action may have made several updates; whatever the counter reads now
-    // is the only state this offer is valid against.
-    setEntry({ label, before, validAtVersion: versionRef.current })
-  }, [])
+  const run = useCallback(
+    (label: string, action: () => void | boolean, restore?: (before: AppState, current: AppState) => AppState) => {
+      const before = stateRef.current
+      // An action that reports `false` changed nothing: no offer, so no Undo
+      // toast that would do nothing.
+      if (action() === false) return
+      // The action may have made several updates; whatever the counter reads now
+      // is the only state this offer is valid against.
+      setEntry({ label, before, restore, validAtVersion: versionRef.current })
+    },
+    [],
+  )
 
   const undo = useCallback(() => {
     const current = entryRef.current
@@ -119,7 +186,8 @@ export function useUndoableActions(
     }
     // Restoring is itself a change, so the counter moves and this offer cannot
     // be replayed into a redo loop.
-    update(() => current!.before)
+    const { before, restore } = current!
+    update((now) => (restore ? restore(before, now) : before))
     setEntry(null)
   }, [update])
 

@@ -16,6 +16,7 @@ import {
   seasonWeeks,
   reviewWeekElapsed,
 } from './challenge'
+import { applyTop3Rule, moveToPriority } from './priorityList'
 
 const span = { startDate: '2026-10-01', endDate: '2026-12-31' }
 
@@ -60,6 +61,26 @@ describe('buildChallengeSummary', () => {
     ])
     expect(JSON.stringify(s)).not.toContain('Secret')
     expect(JSON.stringify(s)).not.toContain('Therapy')
+  })
+
+  it('a private task is never titled, whatever its group on the one list, after any move', () => {
+    const tasks = applyTop3Rule([
+      task({ id: 'p1', title: 'Secret top', sectionId: 'mustDo', isPrivate: true }),
+      task({ id: 'v1', title: 'Visible', sectionId: 'mustDo' }),
+      task({ id: 'p2', title: 'Secret high', isPrivate: true }),
+      task({ id: 'p3', title: 'Secret medium', sectionId: 'mediumPriority', isPrivate: true }),
+      task({ id: 'p4', title: 'Secret low', sectionId: 'lowPriority', isPrivate: true }),
+      task({ id: 'v2', title: 'Low visible', sectionId: 'lowPriority' }),
+    ])
+    const moved = moveToPriority(moveToPriority(tasks, 'p4', 'mustDo'), 'p1', 'mediumPriority')
+    for (const list of [tasks, moved]) {
+      const s = buildChallengeSummary(makeDay({ tasks: list }), habits)
+      expect(JSON.stringify(s)).not.toMatch(/Secret/)
+      expect(s.privateCount).toBe(4)
+      // The Top 3 the partner sees is still the `mustDo` roots, minus private ones.
+      const visibleTop3 = list.filter((t) => t.sectionId === 'mustDo' && !t.parentId && !t.isPrivate).map((t) => t.title)
+      expect(s.top3.map((t) => t.title)).toEqual(visibleTop3)
+    }
   })
 
   it('with no Top 3, leads with the first three visible tasks and counts only the rest', () => {

@@ -32,7 +32,7 @@ const FILLER: Seed[] = Array.from({ length: 14 }, (_, i) => ({
   sectionId: 'highPriority',
 }))
 
-/** Rows to measure: a Tasks row, a Top 3 row, a subtask row. */
+/** Rows to measure: a High row, a Top 3 row, a subtask row. */
 const ROWS = [
   { id: 'L1', title: 'Lone' },
   { id: 'T1', title: 'Tone' },
@@ -126,7 +126,7 @@ async function flick(page: Page, from: { x: number; y: number }, to: { x: number
 test.describe('drag handle on the left: phone 390x844', () => {
   test.use(PHONE)
 
-  test('a Tasks row, a Top 3 row and a subtask row lead with the handle', async ({ page }) => {
+  test('a High row, a Top 3 row and a subtask row lead with the handle', async ({ page }) => {
     await seed(page, [...TOP3, ...LIST])
     await open(page)
     for (const { id, title } of ROWS) {
@@ -174,19 +174,26 @@ test.describe('drag handle on the left: phone 390x844', () => {
     }
   })
 
-  test('a Top 3 row with no handle keeps its title in the same column', async ({ page }) => {
-    // All three done: the card collapses, and its rows offer Remove, not drag.
+  test('a done Top 3 row keeps its handle, and its rank sits between handle and checkbox', async ({ page }) => {
+    // All three done. The Top 3 card used to fold into a "Top Three Priorities
+    // complete" banner whose rows had no handle; since the one priority list
+    // (9 Dec 2026) the Top 3 rows are ordinary rows of the list, done or not.
     await seed(page, [...TOP3.map((t) => ({ ...t, isDone: true })), ...LIST])
     await open(page)
-    await page.getByRole('button', { name: /Top Three Priorities complete/ }).click()
-    await expect(handleOf(page, 'Tone')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Top Three Priorities complete/ })).toHaveCount(0)
+    await expect(handleOf(page, 'Tone')).toHaveCount(1)
     const inset = async (id: string) => {
       const r = await box(row(page, id))
       const c = await box(row(page, id).locator('input[type="checkbox"]').first())
       return Math.round(c.x - r.x)
     }
-    // Same inset as a row that does show the handle.
+    // Every checkbox of the list sits in one column: a High row keeps the
+    // rank's column, empty (review round 1; it used to sit 20px further left).
+    expect(await inset('T2')).toBe(await inset('T1'))
     expect(await inset('T1')).toBe(await inset('L1'))
+    const rank = await box(row(page, 'T1').locator('[data-rank]'))
+    const handle = await box(handleOf(page, 'Tone'))
+    expect(rank.x).toBeGreaterThanOrEqual(handle.x + handle.width - 4)
   })
 
   test('a swipe on the row body scrolls; one from the checkbox lifts nothing', async ({ page }) => {
@@ -230,7 +237,7 @@ test.describe('drag handle on the left: Fold cover 280px', () => {
 test.describe('drag handle on the left: desktop 1280x900', () => {
   test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false })
 
-  test('a Tasks row, a Top 3 row and a subtask row lead with the handle', async ({ page }) => {
+  test('a High row, a Top 3 row and a subtask row lead with the handle', async ({ page }) => {
     await seed(page, [...TOP3, ...LIST])
     await open(page)
     await page.mouse.move(1270, 890)

@@ -32,7 +32,7 @@ async function seed(page: Page, day: Record<string, unknown>, extra: Record<stri
   )
 }
 
-test('a Top 3 item shows its subtasks and they can be ticked there', async ({ page }) => {
+test('a Top 3 item shows its subtasks as rows of the list, and they can be ticked there', async ({ page }) => {
   const today = iso()
   await seed(page, {
     tasks: [
@@ -42,10 +42,12 @@ test('a Top 3 item shows its subtasks and they can be ticked there', async ({ pa
     ],
   })
   await page.goto('/')
-  const subtasks = page.getByRole('list', { name: 'Subtasks of Ship the release' })
-  await expect(subtasks.getByRole('listitem')).toHaveCount(2)
-  await subtasks.getByRole('checkbox', { name: 'Write the notes' }).check()
-  await expect(subtasks.getByRole('checkbox', { name: 'Write the notes' })).toBeChecked()
+  // Since the one priority list (9 Dec 2026) the Top 3 rows are full rows,
+  // and their subtasks sit under them in the Top 3 group like anywhere else.
+  const top3 = page.locator('[data-list-group="mustDo"]')
+  await expect(top3.getByRole('checkbox')).toHaveCount(3)
+  await top3.getByRole('checkbox', { name: 'Write the notes' }).check()
+  await expect(top3.getByRole('checkbox', { name: 'Write the notes' })).toBeChecked()
   const stored = await page.evaluate(() => JSON.parse(window.localStorage.getItem('deepblock_state_v1')!).state)
   const day = stored.days[today]
   expect(day.tasks.find((t: { id: string }) => t.id === 's1').isDone).toBe(true)

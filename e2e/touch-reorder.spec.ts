@@ -4,17 +4,22 @@
  * Moving a task anywhere on Today (run 2026-11-02, spec 02).
  *
  * On a phone a row lifts after a press and hold and can be dropped between
- * rows of either list; an ordinary swipe still scrolls. The ⋮ sheet moves a
- * task between the Top 3 and Tasks without any gesture. On a desktop the mouse
- * drag keeps working, never starts on a checkbox, lands in an empty Top 3, and
- * the grip answers Alt+ArrowUp / Alt+ArrowDown.
+ * rows of any group of Today's list; an ordinary swipe still scrolls. The ⋮
+ * sheet's Priority choice moves a task between groups without any gesture. On
+ * a desktop the mouse drag keeps working, never starts on a checkbox, lands in
+ * an empty Top 3, and the grip answers Alt+ArrowUp / Alt+ArrowDown.
+ *
+ * Since the one priority list (9 Dec 2026) every edit re-applies the Top 3
+ * rule: the first three tasks are the Top 3, so a seed with an empty Top 3
+ * fills it on its first edit, and a drop into a full Top 3 pushes the third
+ * task to the top of High instead of being refused.
  *
  * Touches go through CDP (`Input.dispatchTouchEvent`), which drives Chromium's
  * real input pipeline: pointer events, touch events and scrolling.
  */
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { LONG_TITLE_LIST, PHONE, RICH_IDS, seedRichDay } from './helpers/mobile'
+import { LONG_TITLE_LIST, LONG_TITLE_TOP, PHONE, RICH_IDS, seedRichDay } from './helpers/mobile'
 
 const SHOTS =
   process.env.TOUCH_REORDER_SHOTS ??
@@ -105,12 +110,8 @@ async function openActions(page: Page, taskId: string) {
 test.describe('phone', () => {
   test.use(PHONE)
 
-  test('hold and drag a Tasks row into the Top 3; worked minutes untouched', async ({ page }) => {
+  test('hold and drag a High row into the full Top 3; worked minutes untouched', async ({ page }) => {
     await openToday(page)
-    // The seed fills the Top 3, which holds at most three: make room first.
-    const making = await openActions(page, RICH_IDS.topLong)
-    await making.getByRole('menuitem', { name: 'Move to Tasks' }).click()
-    await expect.poll(() => rootsOf(page, 'mustDo')).toEqual([RICH_IDS.topDone, RICH_IDS.topScheduled])
     const before = await readDay(page)
 
     // Both rows on screen: the Tasks row near the bottom, the Top 3 above.
@@ -127,14 +128,17 @@ test.describe('phone', () => {
     // The lifted row and the insertion line, mid-gesture (a viewport shot:
     // a full-page one drops touch emulation).
     await expect(page.locator('[data-drop-line]')).toHaveCount(1)
+    await expect(page.locator('[data-drop-label]')).toHaveText('Drop into the Top 3')
     await expect(page.locator('.ring-share-primary\\/70')).toHaveCount(1)
     await page.screenshot({ path: `${SHOTS}/touch-reorder-lifted.png` })
     await f.up()
     await page.waitForTimeout(250)
 
+    // The third Top 3 task is pushed to the top of High.
     await expect
       .poll(() => rootsOf(page, 'mustDo'))
       .toEqual([RICH_IDS.topDone, RICH_IDS.listTimed, RICH_IDS.topScheduled])
+    expect((await rootsOf(page, 'highPriority'))[0]).toBe(RICH_IDS.topLong)
     const after = await readDay(page)
     expect(after.tasks.find((t) => t.id === RICH_IDS.listTimed)?.sectionId).toBe('mustDo')
     // Worked minutes are sacred: a move never touches a session.
@@ -142,7 +146,7 @@ test.describe('phone', () => {
     await expect(page.locator('[data-drop-line]')).toHaveCount(0)
   })
 
-  test('drag a Top 3 row below a Tasks row', async ({ page }) => {
+  test('drag a Top 3 row below a High row: the next task moves up, the dragged one stays', async ({ page }) => {
     await openToday(page)
     await row(page, RICH_IDS.listLong).scrollIntoViewIfNeeded()
     const from = await center(row(page, RICH_IDS.topLong).locator('button').first())
@@ -150,17 +154,18 @@ test.describe('phone', () => {
     const to = await center(row(page, RICH_IDS.listLong), 0.8)
     await holdAndDrag(page, from, to)
 
+    // The Top 3's free seat goes to the first High task that was not moved
+    // (the one it was dropped under), so the dragged task stays in High.
     await expect.poll(() => rootsOf(page, 'highPriority')).toEqual([
-      RICH_IDS.listLong,
       RICH_IDS.topLong,
       RICH_IDS.listParent,
       RICH_IDS.listDone,
       RICH_IDS.listTimed,
     ])
-    expect(await rootsOf(page, 'mustDo')).toEqual([RICH_IDS.topDone, RICH_IDS.topScheduled])
+    expect(await rootsOf(page, 'mustDo')).toEqual([RICH_IDS.topDone, RICH_IDS.topScheduled, RICH_IDS.listLong])
   })
 
-  test('reorder two Tasks rows', async ({ page }) => {
+  test('reorder two High rows', async ({ page }) => {
     await openToday(page)
     // To the middle of the screen: scrollIntoViewIfNeeded counts a row under
     // the fixed tab bar as in view, and a finger there lands on the bar.
@@ -200,45 +205,45 @@ test.describe('phone', () => {
     await expect(page.getByTestId('task-action-sheet')).toHaveCount(0)
   })
 
-  test('the sheet moves a task between the Top 3 and Tasks, subtasks included', async ({ page }) => {
+  test('the sheet’s Priority moves a task between groups, subtasks included', async ({ page }) => {
     await openToday(page)
+    const priority = (sheet: Locator) => sheet.getByRole('group', { name: 'Priority' })
 
-    // Every Tasks root offers "Move to Top 3"; no Top 3 row and no subtask does.
+    // Every root offers Priority with its own group pressed; no subtask does,
+    // and "Move to Top 3" / "Move to Tasks" are gone.
     for (const id of [RICH_IDS.listLong, RICH_IDS.listParent, RICH_IDS.listDone, RICH_IDS.listTimed]) {
       const sheet = await openActions(page, id)
-      await expect(sheet.getByRole('menuitem', { name: 'Move to Top 3' })).toBeVisible()
-      await expect(sheet.getByRole('menuitem', { name: 'Move to Tasks' })).toHaveCount(0)
+      await expect(priority(sheet).getByRole('button', { name: 'High', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(sheet.getByRole('menuitem', { name: /Move to (Top 3|Tasks)/ })).toHaveCount(0)
       await page.keyboard.press('Escape')
       await expect(sheet).toHaveCount(0)
     }
     for (const id of [RICH_IDS.topDone, RICH_IDS.topScheduled, RICH_IDS.topLong]) {
       const sheet = await openActions(page, id)
-      await expect(sheet.getByRole('menuitem', { name: 'Move to Tasks' })).toBeVisible()
-      await expect(sheet.getByRole('menuitem', { name: 'Move to Top 3' })).toHaveCount(0)
+      await expect(priority(sheet).getByRole('button', { name: 'Top 3', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await page.keyboard.press('Escape')
     }
     {
       const sheet = await openActions(page, RICH_IDS.listSubtask)
-      await expect(sheet.getByRole('menuitem', { name: /Move to (Top 3|Tasks)/ })).toHaveCount(0)
+      await expect(priority(sheet)).toHaveCount(0)
       await page.keyboard.press('Escape')
     }
 
-    // The Top 3 is full: "Move to Top 3" is refused out loud, nothing moves.
+    // The Top 3 is full: Top 3 takes the third seat, and the sheet says who
+    // moves down first. The parent goes with its subtask.
     let sheet = await openActions(page, RICH_IDS.listParent)
-    const full = await readDay(page)
-    await sheet.getByRole('menuitem', { name: 'Move to Top 3' }).click()
-    await expect(page.getByText('Top 3 is full. Move one out first.')).toBeVisible()
-    expect((await readDay(page)).tasks).toEqual(full.tasks)
-
-    // Make room, then a parent goes to the end of the Top 3 with its subtask.
-    sheet = await openActions(page, RICH_IDS.topLong)
-    await sheet.getByRole('menuitem', { name: 'Move to Tasks' }).click()
-    sheet = await openActions(page, RICH_IDS.listParent)
-    await sheet.getByRole('menuitem', { name: 'Move to Top 3' }).click()
+    await expect(sheet.getByText(`Top 3 moves “${LONG_TITLE_TOP}” down to the top of High.`)).toBeVisible()
+    await priority(sheet).getByRole('button', { name: 'Top 3', exact: true }).click()
     await expect.poll(() => rootsOf(page, 'mustDo')).toEqual([
       RICH_IDS.topDone,
       RICH_IDS.topScheduled,
       RICH_IDS.listParent,
+    ])
+    expect(await rootsOf(page, 'highPriority')).toEqual([
+      RICH_IDS.topLong,
+      RICH_IDS.listLong,
+      RICH_IDS.listDone,
+      RICH_IDS.listTimed,
     ])
     let { tasks } = await readDay(page)
     expect(tasks.find((t) => t.id === RICH_IDS.listSubtask)).toMatchObject({
@@ -246,25 +251,26 @@ test.describe('phone', () => {
       parentId: RICH_IDS.listParent,
     })
 
-    // And back: "Move to Tasks" appends it, subtask still under it.
+    // And back to High: to the top of High, and the next task fills the seat.
     sheet = await openActions(page, RICH_IDS.listParent)
-    await sheet.getByRole('menuitem', { name: 'Move to Tasks' }).click()
+    await priority(sheet).getByRole('button', { name: 'High', exact: true }).click()
     await expect.poll(() => rootsOf(page, 'highPriority')).toEqual([
+      RICH_IDS.listParent,
       RICH_IDS.listLong,
       RICH_IDS.listDone,
       RICH_IDS.listTimed,
-      RICH_IDS.topLong,
-      RICH_IDS.listParent,
     ])
+    expect(await rootsOf(page, 'mustDo')).toEqual([RICH_IDS.topDone, RICH_IDS.topScheduled, RICH_IDS.topLong])
     ;({ tasks } = await readDay(page))
     expect(tasks.find((t) => t.id === RICH_IDS.listSubtask)).toMatchObject({
       sectionId: 'highPriority',
       parentId: RICH_IDS.listParent,
     })
 
-    // A parent with subtasks now gets Move up too.
+    // First in High: Move up stays inside High, so it is off; Move down is on.
     sheet = await openActions(page, RICH_IDS.listParent)
-    await expect(sheet.getByRole('menuitem', { name: 'Move up' })).toBeEnabled()
+    await expect(sheet.getByRole('menuitem', { name: 'Move up' })).toBeDisabled()
+    await expect(sheet.getByRole('menuitem', { name: 'Move down' })).toBeEnabled()
   })
 
   test('a subtask dragged out of its parent is refused out loud', async ({ page }) => {
@@ -349,10 +355,12 @@ test.describe('desktop 1280x900', () => {
     })
     expect(await rootsOf(page, 'highPriority')).toEqual(['A', 'B', 'C'])
 
-    // The title still drags (the guard is the checkbox, not the row).
+    // The title still drags (the guard is the checkbox, not the row). The
+    // seed has an empty Top 3, so this first edit also applies the Top 3
+    // rule: all three tasks move up, in their new order.
     const aaa = await center(page.getByText('AAA', { exact: true }))
     await mouseDrag(page, aaa, { x: ccc.x + ccc.width / 2, y: ccc.y + ccc.height - 3 })
-    await expect.poll(() => rootsOf(page, 'highPriority')).toEqual(['B', 'C', 'A'])
+    await expect.poll(() => rootsOf(page, 'mustDo')).toEqual(['B', 'C', 'A'])
   })
 
   test('a task dropped on an empty Top 3 lands in it', async ({ page }) => {
@@ -362,18 +370,26 @@ test.describe('desktop 1280x900', () => {
     await expect(zone).toBeVisible()
     const from = await center(page.getByText('BBB', { exact: true }))
     await mouseDrag(page, from, await center(zone))
-    await expect.poll(() => rootsOf(page, 'mustDo')).toEqual(['B'])
-    expect(await rootsOf(page, 'highPriority')).toEqual(['A', 'C'])
+    // B first, then the rule fills the other two seats from High.
+    await expect.poll(() => rootsOf(page, 'mustDo')).toEqual(['B', 'A', 'C'])
+    expect(await rootsOf(page, 'highPriority')).toEqual([])
   })
 
   test('Alt+ArrowDown on a grip moves the row and says so', async ({ page }) => {
-    await seedDesktop(page, ABC)
+    // A full Top 3 above, so High is what the keys move within (an empty Top 3
+    // would take all three on the first edit; priority-list.spec.ts covers that).
+    await seedDesktop(page, [
+      { id: 'P1', title: 'Pone', sectionId: 'mustDo' },
+      { id: 'P2', title: 'Ptwo', sectionId: 'mustDo' },
+      { id: 'P3', title: 'Pthree', sectionId: 'mustDo' },
+      ...ABC,
+    ])
     await openDesktop(page)
     const grip = page.getByRole('button', { name: 'Drag to move AAA' })
     await grip.focus()
     await page.keyboard.press('Alt+ArrowDown')
     await expect.poll(() => rootsOf(page, 'highPriority')).toEqual(['B', 'A', 'C'])
-    await expect(page.getByText('Moved down. 2 of 3.')).toBeAttached()
+    await expect(page.getByText('Moved down. 2 of 3 in High.')).toBeAttached()
     // Focus stays on the moved row's grip, so the next press keeps going.
     await page.keyboard.press('Alt+ArrowDown')
     await expect.poll(() => rootsOf(page, 'highPriority')).toEqual(['B', 'C', 'A'])
@@ -388,13 +404,14 @@ test.describe('desktop 1280x900', () => {
     const menu = page.getByRole('menu')
     await expect(menu).toBeVisible()
     await expect(menu.getByRole('menuitem').first()).toBeFocused()
-    await expect(menu.getByRole('menuitem', { name: 'Move to Top 3' })).toBeVisible()
+    await expect(menu.getByRole('menuitemradio', { name: 'Top 3' })).toBeVisible()
+    await expect(menu.getByRole('menuitem', { name: 'Move to Top 3' })).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(grip).toBeFocused()
   })
 
-  test('a Top 3 row goes back to Tasks from the keyboard alone', async ({ page }) => {
+  test('a Top 3 row goes to High from the keyboard alone', async ({ page }) => {
     await seedDesktop(page, [
       { id: 'P1', title: 'Pone', sectionId: 'mustDo' },
       { id: 'P2', title: 'Ptwo', sectionId: 'mustDo' },
@@ -405,13 +422,17 @@ test.describe('desktop 1280x900', () => {
     await grip.focus()
     await page.keyboard.press('Enter')
     const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitem', { name: 'Move up' })).toBeFocused()
-    // Move down is disabled on the last row, so Tab skips to Move to Tasks.
-    await page.keyboard.press('Tab')
-    await expect(menu.getByRole('menuitem', { name: 'Move to Tasks' })).toBeFocused()
+    await expect(menu.getByRole('menuitem').first()).toBeFocused()
+    // Tab through the menu to the Priority choice "High".
+    const high = menu.getByRole('menuitemradio', { name: 'High' })
+    for (let i = 0; i < 12 && !(await high.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press('Tab')
+    }
+    await expect(high).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect.poll(() => rootsOf(page, 'mustDo')).toEqual(['P1'])
-    expect(await rootsOf(page, 'highPriority')).toEqual(['A', 'B', 'C', 'P2'])
+    // To the top of High; the free seats go to the next tasks down, not back to it.
+    await expect.poll(() => rootsOf(page, 'mustDo')).toEqual(['P1', 'A', 'B'])
+    expect(await rootsOf(page, 'highPriority')).toEqual(['P2', 'C'])
   })
 
   test('a subtask dropped on another task is refused out loud', async ({ page }) => {

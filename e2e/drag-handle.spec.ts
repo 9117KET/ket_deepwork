@@ -6,9 +6,10 @@
  * People on the live app took Move up / Move down for the only way to move a
  * task: the grip was a faint 14px icon, hidden on narrow screens and absent
  * on phones, and a phone row lifted only after a 300 ms hold. Now every row
- * in the Top 3 and in Tasks shows a handle ("Drag to move <title>") at every
- * width; a finger on it lifts the row at once; and the Top 3 never holds more
- * than three, however a task is dropped there.
+ * of Today's list shows a handle ("Drag to move <title>") at every width; a
+ * finger on it lifts the row at once; and the Top 3 never holds more than
+ * three: a task dropped into a full Top 3 pushes the third to the top of High
+ * (one priority list, 9 Dec 2026; this used to be refused).
  *
  * Touches go through CDP (`Input.dispatchTouchEvent`), Chromium's real input
  * pipeline, as in touch-reorder.spec.ts.
@@ -133,15 +134,15 @@ test.describe('desktop 1280x900', () => {
     await expect.poll(() => rootsOf(page, 'mustDo')).toEqual(['T3', 'T1', 'T2'])
   })
 
-  test('a Tasks row dropped on a full Top 3 is refused out loud', async ({ page }) => {
+  test('a High row dropped into a full Top 3 pushes the third to the top of High', async ({ page }) => {
     await seed(page, ALL)
     await open(page)
     const from = await point(handle(page, 'Lone'))
     const to = await point(page.getByText('Ttwo', { exact: true }), 0.2)
     await mouseDrag(page, from, to)
-    await expect(page.getByText('Top 3 is full. Move one out first.')).toBeVisible()
-    expect(await rootsOf(page, 'mustDo')).toEqual(['T1', 'T2', 'T3'])
-    expect(await rootsOf(page, 'highPriority')).toEqual(['L1', 'L2'])
+    await expect.poll(() => rootsOf(page, 'mustDo')).toEqual(['T1', 'L1', 'T2'])
+    expect(await rootsOf(page, 'highPriority')).toEqual(['T3', 'L2'])
+    await expect(page.getByText('Top 3 is full. Move one out first.')).toHaveCount(0)
   })
 
   test('with room in the Top 3 a Tasks row still drops in', async ({ page }) => {
@@ -191,26 +192,27 @@ test.describe('phone', () => {
     expect(await rootsOf(page, 'mustDo')).toEqual(['T1', 'T2', 'T3'])
   })
 
-  test('a finger drag from a Tasks handle into a full Top 3 is refused', async ({ page }) => {
+  test('a finger drag from a High handle into a full Top 3 pushes the third down', async ({ page }) => {
     await seed(page, ALL)
     await open(page)
     const from = await point(handle(page, 'Lone'))
     const to = await point(page.locator('[data-task-id="T2"]'), 0.15)
     await flick(page, from, to)
-    await expect(page.getByText('Top 3 is full. Move one out first.')).toBeVisible()
-    expect(await rootsOf(page, 'mustDo')).toEqual(['T1', 'T2', 'T3'])
+    await expect.poll(() => rootsOf(page, 'mustDo')).toEqual(['T1', 'L1', 'T2'])
+    expect(await rootsOf(page, 'highPriority')).toEqual(['T3', 'L2'])
   })
 
-  test('the ⋮ sheet’s Move to Top 3 on a full Top 3 is refused out loud', async ({ page }) => {
+  test('the ⋮ sheet’s Priority: Top 3 on a full Top 3 says who moves down, then does it', async ({ page }) => {
     await seed(page, ALL)
     await open(page)
     await page.locator('[data-task-id="L1"]').getByRole('button', { name: 'Task options' }).click()
     const sheet = page.getByTestId('task-action-sheet')
     await expect(sheet).toBeVisible()
-    await sheet.getByRole('menuitem', { name: 'Move to Top 3' }).click()
-    await expect(page.getByText('Top 3 is full. Move one out first.')).toBeVisible()
-    expect(await rootsOf(page, 'mustDo')).toEqual(['T1', 'T2', 'T3'])
-    expect(await rootsOf(page, 'highPriority')).toEqual(['L1', 'L2'])
+    await expect(sheet.getByRole('menuitem', { name: 'Move to Top 3' })).toHaveCount(0)
+    await expect(sheet.getByText('Top 3 moves “Tthree” down to the top of High.')).toBeVisible()
+    await sheet.getByRole('button', { name: 'Top 3', exact: true }).click()
+    await expect.poll(() => rootsOf(page, 'mustDo')).toEqual(['T1', 'T2', 'L1'])
+    expect(await rootsOf(page, 'highPriority')).toEqual(['T3', 'L2'])
   })
 
   test('a mouse on a touch device drags by the handle too', async ({ page }) => {

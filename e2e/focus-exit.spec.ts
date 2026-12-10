@@ -271,7 +271,7 @@ test.describe('Phone Focus: Exit focus', () => {
     await exit.click()
 
     await expect(running).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: "Today's list", exact: true })).toBeVisible()
     await expect(page.getByTestId('mobile-tab-bar').getByRole('button', { name: /Today/ })).toHaveAttribute(
       'aria-current',
       'page',

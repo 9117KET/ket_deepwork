@@ -260,16 +260,56 @@ The running block is mirrored into `localStorage` under
 `deepblock_active_block_v1` (`src/storage/activeBlock.ts`) so it outlives the
 tab — see feature 8 below.
 
-`sectionId` is one of: `mustDo | morningRoutine | highPriority | mediumPriority | lowPriority | nightRoutine`
+`sectionId` is one of: `mustDo | morningRoutine | highPriority | mediumPriority | lowPriority | nightRoutine | sideQuest`.
+The first four are the groups of Today's one list (Top 3, High, Medium, Low):
+priority is the `sectionId`, and order within a group is array order. The
+other three are sections of older days.
 
 ### Today and the calendar
 
 Time belongs to Google Calendar; the planner keeps what a calendar cannot.
 `DayPlanner` renders, top to bottom: `DayHeader`, `CalendarTimeline` (the day's
-events, read-only, via `useCalendarDay`), the Top 3 (`MustDoPinnedHeader`), and
-one list, "Tasks" (`highPriority`). Days planned before the minimal rewrite
-still show their other sections (`morningRoutine` … `sideQuest`) whenever they
-hold tasks — never hidden, never migrated. New tasks only use the one list.
+events, read-only, via `useCalendarDay`), and one list, "Today's list"
+(`PriorityList`): four groups under thin labels (`h3` over a hairline), Top 3
+(`mustDo`, with its three pips, "n of 3 done" and rows numbered 1 to 3), High,
+Medium and Low (each with "~Xh left" when it has open timed work), all four
+always shown, an empty one as a dashed drop zone ("Nothing low today. Drop a
+task here."). Each group is a `SectionColumn` in its `group` variant (no
+collapse, no add field). One add field ends the list ("Add a task (goes to
+High)"). Days planned before the minimal rewrite still show their morning,
+night and side-quest sections below the list whenever they hold tasks —
+never hidden, never migrated.
+
+**The first three are the Top 3, always.** `applyTop3Rule` in
+`src/domain/priorityList.ts` (pure, unit-tested in `priorityList.test.ts`):
+reading the list in display order, the first three roots are `mustDo` and no
+other root is; an extra Top 3 task goes to the top of High, a free seat pulls
+the first root of High, else Medium, else Low, onto the end of the Top 3;
+subtasks travel with their root; done tasks hold their seat. It runs only
+inside the structural handlers in `useTaskHandlers` (add, add above/below,
+delete, abandon, move, drop, reorder, subtask to task, fill from yesterday,
+priority change), in the same state update; never on render, hydration,
+sync, a tick or a remote change. So an old day rewrites nothing until it is
+edited. A move passes `moved`, so the rule never undoes it: a task moved out
+of the Top 3 is not pulled straight back, and one moved into a full Top 3
+takes the third seat. With three tasks or fewer every task is the Top 3, so
+sending one elsewhere moves nothing and says so ("Still in the Top 3. With
+three tasks or fewer, every task is in the Top 3.", `isHeldInTop3`; the
+Priority choice shows the same hint). A new task joins High, so the first
+three tasks of an empty day become the Top 3; "Add task above/below" keeps
+the neighbour's group, and in the Top 3 the new task stays where it was put
+(`insertBeside`). A subtask made a task never takes a Top 3 seat from anyone
+(`detachSubtask`). The edits themselves are pure functions beside the rule
+(`dropRoot`, `moveToPriority`, `moveWithinGroup`, `copyFromDay`); a drop or a
+priority change is undoable, and a drop that moves nothing leaves no Undo.
+**Undo of a move restores only that day's task order** (`restoreDayTasks`),
+never a session or another day, and any change that arrives from another
+device voids a pending Undo (`isForeignChange` in `useUndoableActions`).
+Every row of the list keeps the rank's column, empty outside the Top 3, so
+the checkboxes of all four groups line up; under 360px the column goes and
+the Top 3 rank is drawn inside the title. "Top Three cleared" still plays the
+`dayComplete` chime; the old Top 3 card, its "+ Add" and its "Top Three
+Priorities complete" banner are gone.
 
 There is no block schedule, day setup, sleep window or NOW card any more
 (`sectionTimeBlocks.ts`, `useDayBlockEditor`, `useTimeAwareness` were deleted).
@@ -863,20 +903,30 @@ gate in `e2e/mobile-responsive.spec.ts`:
    holds the handle's place (`PhoneHandleSpacer`), so titles stay in one column.
    A task moves four ways: a finger on the handle lifts the row at once, or
    presses and holds anywhere else on it for 300 ms, and drags it between rows
-   of either list (`useTouchReorder`; a swipe on the body without the hold
+   of any group (`useTouchReorder`; a swipe on the body without the hold
    still scrolls, and a mouse on a touch device drags by the handle too), the
-   ⋮ sheet offers "Move to Top 3" / "Move to Tasks" (with subtasks, to the
-   end) and Move up / down, a mouse drags any row on a desktop, and
-   Alt+ArrowUp / Alt+ArrowDown on a desktop handle moves it one step with a
-   spoken result. The Top 3 never holds more than three roots: a drop or a
-   "Move to Top 3" that would make a fourth is refused with "Top 3 is full.
-   Move one out first." (`wouldOverfillTop3`). Subtasks never leave their
-   parent by drag: a drop anywhere but among their siblings is refused with a
-   toast pointing to "Move to another parent"; `e2e/touch-reorder.spec.ts` and
+   ⋮ sheet (phone) and ⋮ menu (desktop) offer "Priority" (Top 3, High,
+   Medium, Low; on the phone a row of four 44px `aria-pressed` buttons, on
+   the desktop four `menuitemradio`s) and Move up / down, a mouse drags any
+   row on a desktop, and Alt+ArrowUp / Alt+ArrowDown on a desktop handle
+   moves it one step within its group with a spoken result ("Moved up. 2 of
+   4 in High."). Dragging past a label changes the priority: a drop between
+   rows takes the group it lands in, and a group's label (`groupLabelData`,
+   a `data-reorder-empty` target) is a drop target for a mouse and a finger,
+   landing at the top of that group, empty or not; the drop line then reads
+   "Drop to make it Medium". Priority moves a task to the top of the chosen
+   group, or into the Top 3 at the third seat, which pushes the old third to
+   the top of High (the sheet says so first: `Top 3 moves “…” down to the top
+   of High.`). Nothing is ever refused for a full Top 3. Subtasks never leave
+   their parent by drag: a drop anywhere but among their siblings is refused
+   with a toast pointing to "Move to another parent";
+   `e2e/priority-list.spec.ts`, `e2e/touch-reorder.spec.ts` and
    `e2e/drag-handle.spec.ts` pin all of it. The fill (offered while today's
-   list is empty) copies a source day's Top 3 into today's empty slots, the
-   rest to Tasks, and its list, all unticked, with their lengths but no
-   scheduled time and no logged minutes (`e2e/fill-from-yesterday.spec.ts`).
+   list is empty, no task in any of its four groups) copies a source day's
+   Top 3 into today's Top 3, any left over to High, and its other groups as
+   they were, all unticked, with their lengths but no scheduled time and no
+   logged minutes, then applies the Top 3 rule
+   (`e2e/fill-from-yesterday.spec.ts`).
    Which day is `pickFillSources` in `src/domain/fillSource.ts`: the same
    weekday last week first ("Fill from last
    Monday"), then yesterday, both offered when both have something; when
@@ -937,7 +987,7 @@ stored data gets dropped, and that only happens after the export in
 | `src/domain/` | Types, date utils, stats, task progress, work safety — no React, pure logic |
 | `src/storage/` | All persistence: localStorage gateway, Convex sync, active block mirror |
 | `src/contexts/AuthContext.tsx` | Convex auth state, exposed via `useAuth()` |
-| `src/components/planner/` | Today: header, calendar timeline, Top 3, task list, schedule sheet |
+| `src/components/planner/` | Today: header, calendar timeline, the one priority list, schedule sheet |
 | `src/components/timer/` | Deep work timer, phone Focus panel, desktop Focus mode |
 | `src/components/habits/` | Habit checklist, phone Habits panel, habit editor |
 | `src/components/challenge/` | Today block, member row, dashboard view, check-in and commitments sheets, season grid, shared chrome |
@@ -1010,7 +1060,7 @@ Features built around the *Deep Work* philosophy:
    (`TaskProgressBar`: an 8px bar with a segment per block and a "1h15 / 1h30"
    caption) opening `TaskProgressSheet`, which offers the timer first and
    hand-logging second. While a block runs, the phone Focus screen shows the same row under the countdown with the block in flight already poured in (`liveProgressFills` in `domain/blockStrip.ts`). Rendered by `TaskItem` (via
-   `SectionColumn`) and `MustDoPinnedHeader`.
+   `SectionColumn`), in every group of Today's list, the Top 3 included.
 
 7. **Time comes from the calendar** — a task's time is set by scheduling it into
    Google Calendar (`ScheduleChip` → `ScheduleSheet`, see "Today and the
@@ -1029,8 +1079,8 @@ Features built around the *Deep Work* philosophy:
    `DayHeader` (`role="meter"`), built by `computeDayCompletion` in
    `src/domain/dayCompletion.ts`: planned minutes done of planned minutes, where
    a task with no duration counts as 30m and the line says how many did, and a
-   parent earns its minutes pro rata of its subtasks. The Top 3's own pips and
-   a section's "~Xh left" line stay as they are.
+   parent earns its minutes pro rata of its subtasks. The Top 3 label's pips
+   and each group's "~Xh left" line stay as they are.
 
 8. **Work done away from the screen** — the countdown is mirrored to
    `localStorage` (`src/storage/activeBlock.ts`) on every state change, keyed on

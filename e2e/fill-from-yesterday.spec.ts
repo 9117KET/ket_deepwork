@@ -4,10 +4,15 @@
  * "Fill from yesterday" (run 2026-11-07, spec 01). Replaces
  * copy-from-day.spec.ts, which pinned the old copy: list only, times kept.
  *
- * The fill now brings yesterday's Top 3 into today's empty Top 3 slots (any
- * left over join Tasks) and yesterday's list, every copy unticked, with its
- * planned length but no scheduled time (a new id has no calendar event) and
- * no legacy logged minutes. No worked minutes are ever created or moved.
+ * The fill brings yesterday's Top 3 into today's Top 3 (any left over join
+ * High) and yesterday's other groups, every copy unticked, with its planned
+ * length but no scheduled time (a new id has no calendar event) and no legacy
+ * logged minutes, then applies the Top 3 rule. No worked minutes are ever
+ * created or moved.
+ *
+ * Since the one priority list (9 Dec 2026) it is offered only while today's
+ * list is empty: no task in the Top 3, High, Medium or Low. It used to be
+ * offered beside a Top 3 that already held tasks.
  */
 
 import { expect, test, type Page } from '@playwright/test'
@@ -164,19 +169,24 @@ test.describe('Fill from yesterday', () => {
     await expect.poll(async () => (await readDays(page)).today.length).toBe(0)
   })
 
-  test('with one Top 3 set, the fill adds two and sends the third to Tasks', async ({ page }) => {
+  test('a day with one Top 3 task set has a list, so it is not offered the fill', async ({ page }) => {
     await seed(page, [{ id: 'mine', title: 'My own priority', sectionId: 'mustDo' }])
+    await open(page)
+    await expect(page.getByText('My own priority')).toBeVisible()
+    await expect(page.getByRole('button', { name: /Fill from|Copy from/ })).toHaveCount(0)
+  })
+
+  test('a day holding only an older section is still offered the fill, and the rule holds after it', async ({ page }) => {
+    await seed(page, [{ id: 'am', title: 'Stretch', sectionId: 'morningRoutine' }])
     await open(page)
 
     await page.getByRole('button', { name: 'Fill from yesterday' }).click()
     await expect.poll(async () => (await readDays(page)).today.length).toBe(7)
 
     const { today } = await readDays(page)
-    expect(rootTitles(today, 'mustDo')).toEqual(['My own priority', 'Ship the draft', 'Call the bank'])
-    expect(rootTitles(today, 'highPriority').sort()).toEqual(
-      ['Plan the trip', 'Water the plants', 'Write the review'].sort(),
-    )
-    expect(today.filter((t) => t.sectionId === 'mustDo' && !t.parentId)).toHaveLength(3)
+    expect(rootTitles(today, 'mustDo')).toEqual(['Ship the draft', 'Call the bank', 'Write the review'])
+    expect(rootTitles(today, 'highPriority')).toEqual(['Plan the trip', 'Water the plants'])
+    expect(rootTitles(today, 'morningRoutine')).toEqual(['Stretch'])
   })
 
   test('a day that already has a list is not offered the fill', async ({ page }) => {
@@ -187,7 +197,8 @@ test.describe('Fill from yesterday', () => {
   })
 
   test('a fill with nothing new is not offered, so it leaves no empty Undo', async ({ page }) => {
-    // Yesterday held only a Top 3, and today already has the same two.
+    // Yesterday held only a Top 3, and today already has the same two (so
+    // today's list is not empty either).
     await seed(
       page,
       [
