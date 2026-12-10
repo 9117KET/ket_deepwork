@@ -5,14 +5,17 @@
  * owns time, so this only shows it — what is on now, what is next — and links
  * out to Google for anything more.
  *
- * On today, what has already ended folds into one line, so the card answers
- * "what is left of my day" without scrolling past the morning.
+ * It shows three events: what is on now (or next) and the two after it, and
+ * rolls forward with the minute tick (`calendarWindow`). The rest of the day,
+ * earlier and later, is one tap away ("Show whole day"), so the card stays
+ * short and the task list stays in reach.
  */
 
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { CalendarEvent } from '../../services/calendarSyncService'
 import type { CalendarDayStatus } from '../../hooks/useCalendarDay'
+import { calendarWindow } from '../../domain/calendarWindow'
 
 interface CalendarTimelineProps {
   status: CalendarDayStatus
@@ -22,8 +25,6 @@ interface CalendarTimelineProps {
   now: number
 }
 
-const DAY_MS = 24 * 3_600_000
-
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
 
 function fmt(iso: string) {
@@ -31,21 +32,9 @@ function fmt(iso: string) {
 }
 
 export function CalendarTimeline({ status, events, isToday, now }: CalendarTimelineProps) {
-  const [showEarlier, setShowEarlier] = useState(false)
+  const [wholeDay, setWholeDay] = useState(false)
 
-  const { allDay, earlier, rest } = useMemo(() => {
-    // A timed event lasting a day or more (a trip entered with times) reads as
-    // a chip like an all-day one, not as a "Now" row that never ends.
-    const isSpan = (e: CalendarEvent) =>
-      !e.allDay && e.start && e.end && Date.parse(e.end) - Date.parse(e.start) >= DAY_MS
-    const timed = events.filter((e) => !e.allDay && e.start && e.end && !isSpan(e))
-    const ended = (e: CalendarEvent) => isToday && Date.parse(e.end!) <= now
-    return {
-      allDay: events.filter((e) => e.allDay || isSpan(e)),
-      earlier: timed.filter(ended),
-      rest: timed.filter((e) => !ended(e)),
-    }
-  }, [events, isToday, now])
+  const { allDay, earlier, shown, later } = useMemo(() => calendarWindow(events, isToday, now), [events, isToday, now])
 
   if (status === 'signedOut' || status === 'checking') return null
 
@@ -70,7 +59,8 @@ export function CalendarTimeline({ status, events, isToday, now }: CalendarTimel
     )
   }
 
-  const visible = showEarlier ? [...earlier, ...rest] : rest
+  const visible = wholeDay ? [...earlier, ...shown, ...later] : shown
+  const folded = earlier.length + later.length
   const isLoadingEmpty = status === 'loading' && events.length === 0
 
   return (
@@ -97,15 +87,6 @@ export function CalendarTimeline({ status, events, isToday, now }: CalendarTimel
         </div>
       ) : (
         <>
-          {earlier.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowEarlier((v) => !v)}
-              className="mt-1.5 text-caption text-share-onSurfaceVariant/70 hover:text-share-onSurface"
-            >
-              {showEarlier ? 'Hide earlier' : `${earlier.length} earlier`}
-            </button>
-          )}
           {visible.length === 0 ? (
             <p className="mt-1.5 text-sm text-share-onSurfaceVariant">
               {isToday && earlier.length > 0 ? 'Nothing else on the calendar today.' : 'Nothing on the calendar.'}
@@ -142,6 +123,16 @@ export function CalendarTimeline({ status, events, isToday, now }: CalendarTimel
                 )
               })}
             </ol>
+          )}
+          {folded > 0 && (
+            <button
+              type="button"
+              aria-expanded={wholeDay}
+              onClick={() => setWholeDay((v) => !v)}
+              className="touch-target-coarse -mx-2 mt-1 rounded-lg px-2 py-1 text-caption text-share-onSurfaceVariant hover:bg-share-surfaceContainerHigh hover:text-share-onSurface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg"
+            >
+              {wholeDay ? 'Show less' : `Show whole day (${folded} more)`}
+            </button>
           )}
         </>
       )}
