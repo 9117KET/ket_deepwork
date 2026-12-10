@@ -957,6 +957,12 @@ gate in `e2e/mobile-responsive.spec.ts`:
 4. **Landscape phones are short, not narrow.** The `short:` breakpoint
    (`max-height: 500px`) trims vertical chrome; `touch:` targets coarse pointers.
    Fixed chrome must stay under 30% of a 390px-tall screen.
+   Today's `DayHeader` is pinned while the day scrolls (`.sticky-day-header`
+   in `src/index.css`, sticky in the window on a phone and in `<main>` from
+   `md` up, z-30, under the tab bar, toasts and sheets); `useStuck` adds the
+   hairline and the notch fill only once it is stuck, and on `short:` the gauge
+   shares the status line so the header plus the chrome above it stay under
+   that 30% (`e2e/sticky-day-header.spec.ts`).
 
 5. **One navigation at a time.** A phone has the five-tab `MobileTabBar`; from
    `md` the `AppSidebar` replaces it, and on a short screen (`short:`, a phone

@@ -56,6 +56,7 @@ import { restoreDayTasks, useUndoableActions } from "../../hooks/useUndoableActi
 import { useTaskHandlers } from "../../hooks/useTaskHandlers";
 import { useTouchReorder } from "../../hooks/useTouchReorder";
 import { useCoarsePointer } from "../../hooks/useCoarsePointer";
+import { useStuck } from "../../hooks/useStuck";
 import { useCalendarDay } from "../../hooks/useCalendarDay";
 import { useWorkLog } from "../../hooks/useWorkLog";
 import { useTaskSync } from "../../hooks/useTaskSync";
@@ -402,6 +403,7 @@ export function DayPlanner() {
   // press-and-hold; a mouse on a touch device uses the handle too. A fine
   // pointer keeps HTML5 drag and drop.
   const isCoarsePointer = useCoarsePointer();
+  const [dayHeaderRef, dayHeaderStuck] = useStuck<HTMLDivElement>();
   const touchReorder = useTouchReorder({
     enabled: isCoarsePointer,
     onDropRoot: (item, toSectionId, index) => {
@@ -750,7 +752,14 @@ export function DayPlanner() {
             />
           )}
 
-          <div data-tour="date-nav">
+          {/* Pinned while the day scrolls: the date, the stepper and the gauge stay in reach. */}
+          <div
+            ref={dayHeaderRef}
+            data-tour="date-nav"
+            data-testid="day-header"
+            data-stuck={dayHeaderStuck ? "" : undefined}
+            className="sticky-day-header"
+          >
             <DayHeader
               dateLabel={formatDateLabel(selectedDay)}
               completion={dayCompletion}
