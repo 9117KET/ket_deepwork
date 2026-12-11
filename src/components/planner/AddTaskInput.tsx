@@ -9,17 +9,23 @@
  * someone can type a task and find no way to enter it. The button is always
  * there, dimmed until there is text; return still works, and the key is labelled "done".
  *
- * A length typed at the end ("Write report 2h") is split off and set as the
- * task's duration (`extractTrailingDuration` in domain/durations.ts).
+ * A length can be given before the task goes in, two ways:
+ *  - the "Time" chip beside the field, the same popover every desktop row
+ *    has (`DurationChip`); after a choice focus returns to the field, so
+ *    Enter adds the task;
+ *  - typed at the end ("Write report 2h"), split off by
+ *    `extractTrailingDuration` in domain/durations.ts. A typed length wins
+ *    over the chip, because it is what the field shows (`newTaskFrom`).
+ * After a task is added the chip goes back to "Time" for the next one; the
+ * task's own row keeps its length, changeable any time.
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { extractTrailingDuration } from '../../domain/durations'
+import { newTaskFrom, type AddTaskOptions } from '../../domain/newTask'
+import { DurationChip } from './DurationChip'
 
-export interface AddTaskOptions {
-  durationMinutes?: number
-}
+export type { AddTaskOptions }
 
 interface AddTaskInputProps {
   placeholder?: string
@@ -28,15 +34,18 @@ interface AddTaskInputProps {
 
 export function AddTaskInput({ placeholder, onAdd }: AddTaskInputProps) {
   const [value, setValue] = useState('')
+  const [minutes, setMinutes] = useState<number | undefined>(undefined)
+  const inputRef = useRef<HTMLInputElement>(null)
   const trimmed = value.trim()
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    if (!trimmed) return
-    const typed = extractTrailingDuration(trimmed)
-    if (typed) onAdd(typed.title, { durationMinutes: typed.minutes })
-    else onAdd(trimmed)
+    const task = newTaskFrom(value, minutes)
+    if (!task) return
+    if (task.options) onAdd(task.title, task.options)
+    else onAdd(task.title)
     setValue('')
+    setMinutes(undefined)
   }
 
   const label = placeholder ?? 'Add task'
@@ -44,6 +53,7 @@ export function AddTaskInput({ placeholder, onAdd }: AddTaskInputProps) {
   return (
     <form onSubmit={handleSubmit} className="mt-2 flex items-stretch gap-2">
       <input
+        ref={inputRef}
         type="text"
         name="new-task"
         autoComplete="off"
@@ -53,6 +63,13 @@ export function AddTaskInput({ placeholder, onAdd }: AddTaskInputProps) {
         onChange={(event) => setValue(event.target.value)}
         placeholder={label}
         className="min-h-12 min-w-0 flex-1 rounded-xl border border-share-outlineVariant/40 bg-share-surfaceContainer px-3 py-1.5 text-base sm:text-sm text-share-onBg placeholder:text-share-onSurfaceDim focus:border-share-primary focus:outline-none focus:ring-1 focus:ring-share-primary"
+      />
+      <DurationChip
+        value={minutes}
+        onChange={setMinutes}
+        label="Length of the new task"
+        size="field"
+        returnFocusTo={inputRef}
       />
       <button
         type="submit"

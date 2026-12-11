@@ -284,6 +284,63 @@ test.describe('the duration chip on a desktop', () => {
   })
 })
 
+test.describe('a length before the task is added', () => {
+  test.use({ viewport: { width: 1280, height: 900 } })
+
+  test('pick a length on the add field, then Enter adds the task with it, and the chip resets', async ({ page }) => {
+    await openWith(page, SEED)
+    const add = page.getByPlaceholder(/^Add a task \(goes to /)
+    const chip = page.getByRole('button', { name: /^Length of the new task/ })
+    await expect(chip).toHaveText('Time')
+
+    await add.fill('Call the bank')
+    await chip.click()
+    const popover = page.getByRole('dialog', { name: 'How long' })
+    await popover.getByRole('button', { name: '45m', exact: true }).click()
+    await expect(popover).toHaveCount(0)
+    await expect(chip).toHaveText('45m')
+    // Focus is back in the field, so Enter adds the task, not the popover again.
+    await expect(add).toBeFocused()
+    expect((await readTasks(page)).some((t) => t.title === 'Call the bank')).toBe(false)
+
+    await add.press('Enter')
+    await expect(chipOf(page, 'Call the bank')).toHaveText('45m')
+    expect((await readTasks(page)).find((t) => t.title === 'Call the bank')).toMatchObject({ durationMinutes: 45 })
+    await expect(chip).toHaveText('Time')
+    await expect(add).toHaveValue('')
+
+    // The next task without a length gets none.
+    await add.fill('Buy stamps')
+    await add.press('Enter')
+    await expect(chipOf(page, 'Buy stamps')).toHaveText('Time')
+  })
+
+  test('a length typed into the popover sets it without adding the task early', async ({ page }) => {
+    await openWith(page, SEED)
+    const add = page.getByPlaceholder(/^Add a task \(goes to /)
+    const chip = page.getByRole('button', { name: /^Length of the new task/ })
+    await add.fill('Plan the week')
+    await chip.click()
+    const field = page.getByRole('dialog', { name: 'How long' }).getByRole('textbox')
+    await field.fill('1h 30m')
+    await field.press('Enter')
+    await expect(chip).toHaveText('1h30')
+    expect((await readTasks(page)).some((t) => t.title === 'Plan the week')).toBe(false)
+
+    await page.getByRole('button', { name: 'Add task' }).click()
+    expect((await readTasks(page)).find((t) => t.title === 'Plan the week')).toMatchObject({ durationMinutes: 90 })
+  })
+
+  test('on a phone the add field has the chip too', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openWith(page, SEED)
+    const chip = page.getByRole('button', { name: /^Length of the new task/ }).first()
+    await expect(chip).toBeVisible()
+    const box = await chip.boundingBox()
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+  })
+})
+
 test.describe('the duration chip on a phone', () => {
   test.use(PHONE)
 
