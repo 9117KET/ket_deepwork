@@ -26,7 +26,6 @@ import { test, expect, type Page } from '@playwright/test'
 
 const TEST_EMAIL = 'pw-calendar@example.com'
 const TEST_PASSWORD = 'pw-test-password-123'
-const EXPECTED_REDIRECT_URI = 'http://localhost:5173/calendar/callback'
 const OAUTH_STATE_KEY = 'deepblock_gcal_oauth_state'
 
 async function skipTour(page: Page) {
@@ -153,6 +152,7 @@ test.describe('Calendar page', () => {
 
   test('authenticated user starts OAuth with correct client_id and redirect_uri', async ({
     page,
+    baseURL,
   }) => {
     test.skip(NO_REAL_BACKEND, 'needs the dev Convex deployment to sign in')
     await skipTour(page)
@@ -174,7 +174,7 @@ test.describe('Calendar page', () => {
     await expect.poll(() => oauthUrl, { timeout: 20_000 }).toContain('accounts.google.com')
 
     const url = new URL(oauthUrl)
-    expect(url.searchParams.get('redirect_uri')).toBe(EXPECTED_REDIRECT_URI)
+    expect(url.searchParams.get('redirect_uri')).toBe(`${new URL(baseURL!).origin}/calendar/callback`)
     expect(url.searchParams.get('client_id')).toMatch(/\.apps\.googleusercontent\.com$/)
     expect(url.searchParams.get('client_id')).toMatch(/^651988778288-/)
     expect(url.searchParams.get('scope')).toContain('calendar')
