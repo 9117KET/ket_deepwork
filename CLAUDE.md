@@ -1092,7 +1092,10 @@ Features built around the *Deep Work* philosophy:
    2h") is split off by `extractTrailingDuration`. The add field has its own
    "Time" chip (the same popover, at every width) to pick a length before the
    task goes in; a typed length wins over it (`newTaskFrom` in
-   `src/domain/newTask.ts`), and it resets after each add. The day's one completion measure is the gauge in
+   `src/domain/newTask.ts`), and it resets after each add. With a finger the
+   popover raises no keyboard (it drops it and focuses the panel), and it is
+   placed inside the visual viewport (`placePopover` in
+   `src/domain/popoverPlacement.ts`), so a keyboard never covers it. The day's one completion measure is the gauge in
    `DayHeader` (`role="meter"`), built by `computeDayCompletion` in
    `src/domain/dayCompletion.ts`: planned minutes done of planned minutes, where
    a task with no duration counts as 30m and the line says how many did, and a

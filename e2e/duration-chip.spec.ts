@@ -341,6 +341,84 @@ test.describe('a length before the task is added', () => {
   })
 })
 
+test.describe('the add field\'s Time chip with a finger', () => {
+  test.use(PHONE)
+
+  async function expectInside(page: Page, height: number) {
+    const box = (await page.getByRole('dialog', { name: 'How long' }).boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThanOrEqual(height)
+  }
+
+  test('opening it raises no keyboard: no text field is focused, the pills show, a tap returns to the task', async ({ page }) => {
+    await openWith(page, SEED)
+    const add = page.getByPlaceholder(/^Add a task \(goes to /)
+    await add.tap()
+    await add.fill('Call the bank')
+    await expect(add).toBeFocused()
+
+    const chip = page.getByRole('button', { name: /^Length of the new task/ })
+    await chip.tap()
+    const popover = page.getByRole('dialog', { name: 'How long' })
+    await expect(popover).toBeVisible()
+    // The keyboard comes from a focused text field; none may be focused now.
+    const focusedTag = await page.evaluate(() => document.activeElement?.tagName)
+    expect(focusedTag).not.toBe('INPUT')
+    await expect(popover).toBeFocused()
+    await expectInside(page, 844)
+
+    await popover.getByRole('button', { name: '45m', exact: true }).tap()
+    await expect(popover).toHaveCount(0)
+    await expect(chip).toHaveText('45m')
+    await expect(add).toBeFocused()
+    await expect(add).toHaveValue('Call the bank')
+  })
+
+  test('with the keyboard taking half the screen, the popover is still fully in view', async ({ page }) => {
+    await openWith(page, SEED)
+    // A 390x420 screen stands for an iPhone with its keyboard up: the add
+    // field sits at the bottom of what can be seen.
+    await page.setViewportSize({ width: 390, height: 420 })
+    const add = page.getByPlaceholder(/^Add a task \(goes to /)
+    await add.scrollIntoViewIfNeeded()
+    await page.getByRole('button', { name: /^Length of the new task/ }).tap()
+    await expectInside(page, 420)
+    // Typing a length still works from there.
+    const field = page.getByRole('dialog', { name: 'How long' }).getByRole('textbox')
+    await field.tap()
+    await field.fill('1h 30m')
+    await field.press('Enter')
+    await expect(page.getByRole('button', { name: /^Length of the new task/ })).toHaveText('1h30')
+  })
+
+  test('placed inside the visible part of the page, not the whole page (the keyboard case)', async ({ page }) => {
+    await openWith(page, SEED)
+    // An iPhone keyboard shrinks the visual viewport, not the layout one.
+    // Zooming does the same in Chromium: what can be seen becomes a smaller
+    // window into the page, and a popover placed against innerHeight falls
+    // outside it.
+    const chip = page.getByRole('button', { name: /^Length of the new task/ })
+    // Put the add field near the bottom of the top half of the page, then
+    // zoom: the visible part is that top half, as with a keyboard up.
+    await chip.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 360))
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 })
+    // Playwright's tap waits on a hit test that zoom confuses; a click is the same act here.
+    await chip.evaluate((el) => (el as HTMLElement).click())
+    const popover = page.getByRole('dialog', { name: 'How long' })
+    await expect(popover).toBeVisible()
+    await expect
+      .poll(() =>
+        popover.evaluate((el) => {
+          const vv = window.visualViewport!
+          const r = el.getBoundingClientRect()
+          return r.top >= vv.offsetTop - 1 && r.bottom <= vv.offsetTop + vv.height + 1
+        }),
+      )
+      .toBe(true)
+  })
+})
+
 test.describe('the duration chip on a phone', () => {
   test.use(PHONE)
 
