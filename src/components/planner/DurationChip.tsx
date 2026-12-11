@@ -21,11 +21,13 @@
  * itself). Focus goes to the field on open and back to the chip after a
  * choice or Escape.
  *
- * Phones never see this: a phone row's one chip opens the schedule sheet,
- * which has the same typed field.
+ * A phone row's one chip opens the schedule sheet instead, which has the
+ * same typed field. The add field under the list uses this chip at every
+ * width (`size="field"`, its own label, focus back to the field after a
+ * choice, so Enter adds the task rather than reopening the popover).
  */
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, RefObject, SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { durationOptions, parseDurationInput } from '../../domain/durations'
@@ -36,6 +38,12 @@ interface DurationChipProps {
   value?: number
   onChange: (minutes: number | undefined) => void
   className?: string
+  /** The accessible name before ": 1h30". Default "How long". */
+  label?: string
+  /** `row`: the quiet 28px chip on a task row. `field`: as tall as the add field. */
+  size?: 'row' | 'field'
+  /** Where focus goes after a choice or Escape. Default: back to the chip. */
+  returnFocusTo?: RefObject<HTMLElement | null>
 }
 
 export const DURATION_INPUT_PLACEHOLDER = '2h 30m, 45m or 1:30'
@@ -56,7 +64,7 @@ function typedLength(draft: string): number | null {
 const GAP_PX = 6
 const EDGE_PX = 8
 
-export function DurationChip({ value, onChange, className }: DurationChipProps) {
+export function DurationChip({ value, onChange, className, label = 'How long', size = 'row', returnFocusTo }: DurationChipProps) {
   const [open, setOpen] = useState(false)
   const chipRef = useRef<HTMLButtonElement>(null)
   const isSet = value != null
@@ -65,10 +73,15 @@ export function DurationChip({ value, onChange, className }: DurationChipProps) 
     ? 'border-share-outlineVariant/40 text-share-onSurfaceVariant hover:border-share-primary/50 hover:text-share-onSurface'
     : 'border-dashed border-share-outlineVariant/30 text-share-onSurfaceDim hover:border-share-primary/50 hover:text-share-onSurfaceVariant'
 
-  const close = useCallback((returnFocus: boolean) => {
+  const close = (returnFocus: boolean) => {
     setOpen(false)
-    if (returnFocus) chipRef.current?.focus()
-  }, [])
+    if (returnFocus) (returnFocusTo?.current ?? chipRef.current)?.focus()
+  }
+
+  const shape =
+    size === 'field'
+      ? 'min-h-12 rounded-xl px-3 text-sm'
+      : 'h-7 rounded-full px-2 text-xs touch:min-h-[44px] touch:min-w-[44px]'
 
   return (
     <>
@@ -87,9 +100,9 @@ export function DurationChip({ value, onChange, className }: DurationChipProps) 
         }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`How long: ${isSet ? formatMinutes(value) : 'not set'}`}
+        aria-label={`${label}: ${isSet ? formatMinutes(value) : 'not set'}`}
         title="How long this will take"
-        className={`inline-flex h-7 shrink-0 items-center rounded-full border bg-transparent px-2 text-xs tabular-nums transition-colors touch:min-h-[44px] touch:min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-primary ${look} ${className ?? ''}`}
+        className={`inline-flex shrink-0 items-center justify-center border bg-transparent tabular-nums transition-colors ${shape} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-primary ${look} ${className ?? ''}`}
       >
         {isSet ? formatMinutes(value) : 'Time'}
       </button>
@@ -200,7 +213,8 @@ function DurationPopover({ anchor, value, onChoose, onDismiss }: DurationPopover
   }
 
   // The panel is portalled to <body>, but React still bubbles its events up
-  // the component tree into the row (drag, menus, double-click to edit).
+  // the component tree into the row (drag, menus, double-click to edit) and
+  // into the add field's form.
   const contain = (event: SyntheticEvent) => event.stopPropagation()
 
   return createPortal(
@@ -240,6 +254,8 @@ function DurationPopover({ anchor, value, onChoose, onDismiss }: DurationPopover
       onMouseDown={contain}
       onPointerDown={contain}
       onContextMenu={contain}
+      // Its own Set form must not submit the add field it may sit in.
+      onSubmit={contain}
       className="invisible fixed left-0 top-0 z-[75] w-64 rounded-xl border border-share-outlineVariant/50 bg-share-surfaceContainerHigh p-3 shadow-xl shadow-black/30"
     >
       <form onSubmit={submit} className="flex items-center gap-2">

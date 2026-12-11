@@ -1089,7 +1089,10 @@ Features built around the *Deep Work* philosophy:
    unset, on a desktop chip and on the phone's one chip alike. A length is
    typed ("2h 30m", "45", "1:30", read by `parseDurationInput`) or picked
    from the ladder, and one typed at the end of a new task ("Write report
-   2h") is split off by `extractTrailingDuration`. The day's one completion measure is the gauge in
+   2h") is split off by `extractTrailingDuration`. The add field has its own
+   "Time" chip (the same popover, at every width) to pick a length before the
+   task goes in; a typed length wins over it (`newTaskFrom` in
+   `src/domain/newTask.ts`), and it resets after each add. The day's one completion measure is the gauge in
    `DayHeader` (`role="meter"`), built by `computeDayCompletion` in
    `src/domain/dayCompletion.ts`: planned minutes done of planned minutes, where
    a task with no duration counts as 30m and the line says how many did, and a
