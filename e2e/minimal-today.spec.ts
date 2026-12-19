@@ -148,3 +148,23 @@ test.describe('installable', () => {
     expect((await request.get('/apple-touch-icon.png')).status()).toBe(200)
   })
 })
+
+test('guests get no daily reminder: no menu item, and the email link opens nothing', async ({ page }) => {
+  await seedAndOpen(page, '/?reminders=open')
+  await expect(page.getByRole('heading', { name: "Today's list", exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: /account/i }).first().click()
+  await expect(page.getByRole('menuitem', { name: 'Review' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Daily reminder' })).toHaveCount(0)
+})
+
+test('the email’s switch-off page asks before acting, and explains a missing token', async ({ page }) => {
+  await page.goto('/reminders/off')
+  await expect(page.getByRole('heading', { name: 'Daily reminder emails' })).toBeVisible()
+  await expect(page.getByText(/This link isn.t valid any more/)).toBeVisible()
+
+  await page.goto('/reminders/off?token=0123456789abcdef0123')
+  // Nothing happens on load: a mail scanner opening the link switches nothing off.
+  await expect(page.getByRole('button', { name: 'Switch off reminder emails' })).toBeVisible()
+  await expect(page.getByRole('status')).toHaveCount(0)
+})

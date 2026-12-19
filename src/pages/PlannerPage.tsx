@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useMemo, useState, useTransition } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { DayPlanner } from "../components/planner/DayPlanner";
 import { useAuth } from "../contexts/AuthContext";
 import { isGuestSession, markGuestSession } from "../storage/guestSession";
@@ -14,6 +14,7 @@ import { AccountMenu } from "../components/nav/AccountMenu";
 import { AppChrome } from "../components/layout/AppChrome";
 import { useIsAdmin } from "../hooks/useIsAdmin";
 import { useJournalAccess } from "../hooks/journalGate";
+import { DailyReminderSheet } from "../components/planner/DailyReminderSheet";
 
 export function PlannerPage() {
   const { user, loading, signOut } = useAuth();
@@ -36,6 +37,17 @@ export function PlannerPage() {
   const [, startTransition] = useTransition();
 
   const isAuthenticated = Boolean(user);
+  // "Daily reminder": from the account menu, or the email's /?reminders=open link.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [remindersOpen, setRemindersOpen] = useState(() => searchParams.get("reminders") === "open");
+  const closeReminders = useCallback(() => {
+    setRemindersOpen(false);
+    if (searchParams.has("reminders")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("reminders");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const isAdmin = useIsAdmin();
   const journal = useJournalAccess();
   const showPlanner = isAuthenticated || guest;
@@ -113,6 +125,13 @@ export function PlannerPage() {
             },
             {
               kind: "action",
+              key: "reminders",
+              label: "Daily reminder",
+              onSelect: () => setRemindersOpen(true),
+              hidden: !isAuthenticated,
+            },
+            {
+              kind: "action",
               key: "calendar",
               label: "Calendar sync",
               onSelect: () => navigate("/calendar"),
@@ -138,6 +157,7 @@ export function PlannerPage() {
       <div className="px-4 pt-4 pb-20 md:px-6 md:pt-5 md:pb-8">
         <DayPlanner />
       </div>
+      {isAuthenticated && remindersOpen && <DailyReminderSheet onClose={closeReminders} />}
     </AppChrome>
   );
 }

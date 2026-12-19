@@ -19,6 +19,7 @@ import { ChallengeCreatePage } from "./pages/ChallengeCreatePage";
 import { ChallengeDetailPage } from "./pages/ChallengeDetailPage";
 import { ChallengeJoinPage } from "./pages/ChallengeJoinPage";
 import { AdminChallengesPage } from "./pages/AdminChallengesPage";
+import { ReminderOffPage } from "./pages/ReminderOffPage";
 import { useAutoUpdate } from "./update/useAutoUpdate";
 
 /** Read rarely, and long: its own chunk. */
@@ -58,6 +59,7 @@ function App() {
         <Route path="/challenge/join" element={<ChallengeJoinPage />} />
         <Route path="/challenge/:id" element={<ChallengeDetailPage />} />
         <Route path="/admin/challenges" element={<AdminChallengesPage />} />
+        <Route path="/reminders/off" element={<ReminderOffPage />} />
         <Route
           path="/journal"
           element={

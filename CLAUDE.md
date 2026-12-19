@@ -113,6 +113,18 @@ docs/SECURITY_BASELINE.md (the 2026-11-29 audit; not yet committed on main).
 | `CLOUDFLARE_ACCOUNT_ID` | `convex/journalTranscribe.ts` | Convex env, per deployment | yes |
 | `JOURNAL_EMAILS` | `convex/_shared/journalAccess.ts` | Convex env, per deployment | yes (a list, not a secret, but never sent to the client) |
 
+### Access control matrix: personal reminders (19 Dec 2026)
+
+| Role | Resource.action | Rule | Enforced by |
+|---|---|---|---|
+| Signed out | every `reminderSettings.*` public function | deny ("Not authenticated"); nothing written | `requireUser` in `convex/reminderSettings.ts` |
+| Signed in | own `reminderSettings` row: read, switch, time, `markPlanned` | allow, own only; no user id argument exists | identity-derived `userId`, `by_user` index |
+| Signed in | another user's row | deny; no function can reach it | no id argument; test "one user's calls never touch another user's row" |
+| Signed in | `markPlanned` for a date other than their local today or tomorrow | deny, "Only today or tomorrow can be marked as planned" | `markPlanned` |
+| Anyone with the email's link | `switchOffByToken`: switch that one user's email off | allow, that row only, nothing else; the `/reminders/off` page asks for a tap first | random `unsubscribeToken` per row, `by_unsubscribeToken` index, length check |
+| Any client | `claimPersonalReminders`, the send | not callable | registered `internalMutation`; the send is `reminders.sweep` (internal) |
+| Cron | send the email | only to the account's own address, at most once per local day | `handledDate` set in the claim transaction |
+
 ### Paid calls and their caps
 
 | Call | Who may trigger it | Per-user quota | Global cap or kill switch |
@@ -637,6 +649,30 @@ the client reads `myChallenges` through `src/hooks/useChallenges.ts`.)
 `adminStatus` and `adminListChallenges` give an
 `ADMIN_EMAILS` address a read-only list of every challenge with its active
 members' emails and last activity, and a count of `formerMembers`.
+
+**Personal reminders: one "plan your day" email for everyone else**
+(`convex/reminderSettings.ts`, rules pure in
+`convex/_shared/personalReminders.ts`, record
+`docs/features/2026-12-19-personal-reminders.md`). A `reminderSettings` row
+per user is made **switched on** the first time a signed-in planner opens
+(`touch` with the device timezone, from `usePersonalReminders`); later
+`touch` calls only refresh the timezone and `lastSeenAt`, never `enabled`, so
+switching off sticks. When today or tomorrow gets its first task, the client
+calls `markPlanned` (server time, once per date, newest 14 kept). The email
+goes at the median first-task time of the last 14 planned days plus 30
+minutes, or at the user's fallback time (08:00) with fewer than 3 morning
+stamps; never after 21:00; at most once per local day (`handledDate`, set in
+the claim). It is skipped when today already has a task in `plannerDays`,
+while the user is in any running challenge (that challenge's plan reminder
+covers it), and for anyone unseen for 14 days. The same `reminders.sweep`
+runs `claimPersonalReminders` after the challenge claim. "Daily reminder" in
+the account menu, or the email's `/?reminders=open` link, opens
+`DailyReminderSheet` (switch and fallback time); the email's
+`/reminders/off?token=` link (`ReminderOffPage`, `switchOffByToken`) switches
+it off without signing in, after one tap. Only a day seen going from no
+tasks to its first task during the visit is stamped, and a challenge counts
+only between its start and end dates. New functions and a new
+table: backend deploy first, then the client.
 
 **Reminders are email from the user's own Gmail** (`convex/email.ts`, a
 `"use node"` nodemailer action; swap to Resend in `send()` once a domain

@@ -60,6 +60,7 @@ import { useStuck } from "../../hooks/useStuck";
 import { useCalendarConnection } from "../../hooks/useCalendarDay";
 import { useWorkLog } from "../../hooks/useWorkLog";
 import { useTaskSync } from "../../hooks/useTaskSync";
+import { usePersonalReminders } from "../../hooks/usePersonalReminders";
 import { useChallenges } from "../../hooks/useChallenges";
 import { useChallengeSync } from "../../hooks/useChallengeSync";
 import { buildChallengeSummary, challengeProgress } from "../../domain/challenge";
@@ -236,6 +237,10 @@ export function DayPlanner() {
     [challengeActive, dayState, habits],
   );
   useChallengeSync({ date: selectedDay, summary: challengeSummary, enabled: challengeActive && !isHydrating && isToday });
+
+  // The daily "plan your day" email: switched on at first open, and taught the
+  // usual planning time by the moment a day gets its first task.
+  usePersonalReminders({ signedIn: Boolean(user) && !isHydrating, date: selectedDay, hasTask: dayState.tasks.length > 0 });
   const challengeDayLabel = challengePillLabel(activeChallenges.map((e) => challengeProgress(e.challenge, todayIso())));
 
   const handleToggleHabit = useCallback(
