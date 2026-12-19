@@ -1,14 +1,14 @@
 /**
  * components/planner/CalendarTimeline.tsx
  *
- * The day as the calendar has it, above the task list. Read-only: the calendar
+ * A day as the calendar has it, on the Calendar page. Read-only: the calendar
  * owns time, so this only shows it — what is on now, what is next — and links
  * out to Google for anything more.
  *
- * It shows three events: what is on now (or next) and the two after it, and
- * rolls forward with the minute tick (`calendarWindow`). The rest of the day,
- * earlier and later, is one tap away ("Show whole day"), so the card stays
- * short and the task list stays in reach.
+ * By default it shows three events: what is on now (or next) and the two after
+ * it, rolling forward with the minute tick (`calendarWindow`), with the rest of
+ * the day one tap away ("Show whole day"). With `wholeDay` it lists every event
+ * and has no toggle.
  */
 
 import { useMemo, useState } from 'react'
@@ -23,6 +23,10 @@ interface CalendarTimelineProps {
   isToday: boolean
   /** Epoch ms; injectable so tests and the minute tick share one clock. */
   now: number
+  /** List the whole day, with no "Show whole day" toggle. */
+  wholeDay?: boolean
+  /** Heading inside the card. */
+  title?: string
 }
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
@@ -31,8 +35,9 @@ function fmt(iso: string) {
   return timeFmt.format(new Date(iso))
 }
 
-export function CalendarTimeline({ status, events, isToday, now }: CalendarTimelineProps) {
-  const [wholeDay, setWholeDay] = useState(false)
+export function CalendarTimeline({ status, events, isToday, now, wholeDay: alwaysWhole = false, title = 'Calendar' }: CalendarTimelineProps) {
+  const [expanded, setWholeDay] = useState(false)
+  const wholeDay = alwaysWhole || expanded
 
   const { allDay, earlier, shown, later } = useMemo(() => calendarWindow(events, isToday, now), [events, isToday, now])
 
@@ -60,13 +65,13 @@ export function CalendarTimeline({ status, events, isToday, now }: CalendarTimel
   }
 
   const visible = wholeDay ? [...earlier, ...shown, ...later] : shown
-  const folded = earlier.length + later.length
+  const folded = alwaysWhole ? 0 : earlier.length + later.length
   const isLoadingEmpty = status === 'loading' && events.length === 0
 
   return (
-    <section aria-label="Calendar" className="rounded-2xl border border-share-outlineVariant/25 bg-share-surfaceContainer px-4 py-3">
+    <section aria-label={title} className="rounded-2xl border border-share-outlineVariant/25 bg-share-surfaceContainer px-4 py-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-share-onSurfaceVariant">Calendar</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-share-onSurfaceVariant">{title}</h2>
         {status === 'error' && <span className="text-caption text-amber-300">Offline — showing last known</span>}
       </div>
 
@@ -89,7 +94,7 @@ export function CalendarTimeline({ status, events, isToday, now }: CalendarTimel
         <>
           {visible.length === 0 ? (
             <p className="mt-1.5 text-sm text-share-onSurfaceVariant">
-              {isToday && earlier.length > 0 ? 'Nothing else on the calendar today.' : 'Nothing on the calendar.'}
+              {isToday && earlier.length > 0 && !wholeDay ? 'Nothing else on the calendar today.' : 'Nothing on the calendar.'}
             </p>
           ) : (
             <ol className="mt-1.5 space-y-1">

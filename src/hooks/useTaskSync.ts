@@ -6,8 +6,7 @@
  * Every change to the day's tasks (a new one, a tick, a rename) is sent after
  * a short pause, so typing a title does not fire a request per keystroke. The
  * same request brings back what changed in Google since — a task ticked off
- * on the phone's calendar — and hands it to `onPulled` to apply. Like the
- * timeline, it also re-checks when the app comes back to the foreground and
+ * on the phone's calendar — and hands it to `onPulled` to apply. It also re-checks when the app comes back to the foreground and
  * every couple of minutes while it stays open, which is how a tick made in
  * Google reaches the planner without anyone touching it.
  *

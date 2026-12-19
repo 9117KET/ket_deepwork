@@ -1,7 +1,8 @@
 /**
  * domain/calendarWindow.ts
  *
- * Which of the day's calendar events Today shows without a tap. The card
+ * Which of a day's calendar events the timeline shows without a tap, when it
+ * is folded (the Calendar page lists the whole day instead). The card
  * answers "what is on now, and what comes next": the event on now (or the
  * next one) and the two after it. Everything that has ended is `earlier`,
  * everything past the three is `later`; both stay one tap away. As the clock
