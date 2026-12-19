@@ -61,6 +61,7 @@ export function PrivacyPage() {
               <li>To display your tasks, habits, sleep, and deep work history.</li>
               <li>To show your calendar, schedule tasks into it, and keep your tasks in step with Google Tasks, if you connect Google Calendar.</li>
               <li>To email you reminders while you are in an accountability challenge: after the plan deadline until you lock in, and in the evening until you check in, plus nudges another member may send, up to three a day and at least an hour apart. These stop as soon as the day&rsquo;s act is done, and end with the challenge.</li>
+              <li>To email you a daily &ldquo;plan your day&rdquo; reminder when you are not in a challenge: at most one a day, only on a morning your list is still empty, at about 30 minutes after the time you usually plan (we keep the times of your last 14 first tasks to work that out, and your device&rsquo;s timezone). It is on when you first sign in, stops if you have not opened the app for 14 days, and you can switch it off any time under &ldquo;Daily reminder&rdquo; in the account menu.</li>
             </ul>
             <p className="mt-3">We do not sell, rent, or share your data with third parties for marketing purposes.</p>
           </section>

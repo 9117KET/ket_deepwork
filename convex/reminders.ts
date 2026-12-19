@@ -5,7 +5,9 @@
  * hands back before this action tries to deliver one, so a send that fails
  * costs one email and a crash mid-loop never doubles any. The rules for who
  * is due live in `_shared/challengeReminders.ts` (plan, check-in) and
- * `_shared/challengeInactivity.ts` (warning, closed, dropped).
+ * `_shared/challengeInactivity.ts` (warning, closed, dropped). After them, the
+ * personal "plan your day" email for anyone outside a challenge
+ * (`reminderSettings.claimPersonalReminders`, `_shared/personalReminders.ts`).
  */
 
 import { internalAction } from "./_generated/server"
@@ -13,6 +15,30 @@ import { internal } from "./_generated/api"
 import type { DueReminder } from "./challengesInternal"
 import { CLOSE_AFTER_DAYS } from "./_shared/challengeInactivity"
 import { checkinDeadlinePhrase } from "./_shared/challengeGroup"
+import type { DuePersonalReminder } from "./reminderSettings"
+import { minutesToHhmm } from "./_shared/personalReminders"
+
+/** The daily "plan your day" email. It always says how to switch it off. */
+export function personalReminderEmail(r: DuePersonalReminder, siteUrl: string): { subject: string; text: string } {
+  const opening =
+    r.usualMinutes === null
+      ? `Today's list (${r.localDate}) is still empty.`
+      : `You usually have your day planned by ${minutesToHhmm(r.usualMinutes)}, and today's list (${r.localDate}) is still empty.`
+  return {
+    subject: "Plan your day",
+    text: [
+      opening,
+      ``,
+      `Take two minutes: your Top 3 first, then the rest, each with how long it will take.`,
+      ``,
+      `${siteUrl}/`,
+      ``,
+      `You get one of these on a morning you haven't planned by your usual time.`,
+      `Change the time: ${siteUrl}/?reminders=open (or "Daily reminder" in the account menu).`,
+      `Switch them off, no sign-in needed: ${siteUrl}/reminders/off?token=${encodeURIComponent(r.unsubscribeToken)}`,
+    ].join("\n"),
+  }
+}
 
 export function reminderEmail(r: DueReminder, siteUrl: string): { subject: string; text: string } {
   const link = `${siteUrl}/challenge/${r.challengeId}`
@@ -107,9 +133,15 @@ export function reminderEmail(r: DueReminder, siteUrl: string): { subject: strin
 export const sweep = internalAction({
   args: {},
   handler: async (ctx): Promise<{ due: number; sent: number }> => {
-    const due: DueReminder[] = await ctx.runMutation(internal.challengesInternal.claimDueReminders, { nowMs: Date.now() })
     const siteUrl = process.env.SITE_URL ?? ""
     let sent = 0
+    // Each kind is claimed on its own, so a failure in one never starves the other.
+    let due: DueReminder[] = []
+    try {
+      due = await ctx.runMutation(internal.challengesInternal.claimDueReminders, { nowMs: Date.now() })
+    } catch (e) {
+      console.error("[reminders] the challenge claim failed", e)
+    }
     for (const r of due) {
       try {
         await ctx.runAction(internal.email.sendEmail, { to: r.to, ...reminderEmail(r, siteUrl) })
@@ -118,6 +150,21 @@ export const sweep = internalAction({
         console.error("[reminders] could not send", r.kind, "email for", r.localDate, e)
       }
     }
-    return { due: due.length, sent }
+    // Then the personal reminders. A challenge member is skipped inside the claim.
+    let personal: DuePersonalReminder[] = []
+    try {
+      personal = await ctx.runMutation(internal.reminderSettings.claimPersonalReminders, { nowMs: Date.now() })
+    } catch (e) {
+      console.error("[reminders] the personal claim failed", e)
+    }
+    for (const r of personal) {
+      try {
+        await ctx.runAction(internal.email.sendEmail, { to: r.to, ...personalReminderEmail(r, siteUrl) })
+        sent++
+      } catch (e) {
+        console.error("[reminders] could not send the personal email for", r.localDate, e)
+      }
+    }
+    return { due: due.length + personal.length, sent }
   },
 })

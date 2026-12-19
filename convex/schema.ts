@@ -45,6 +45,32 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_user_date", ["userId", "date"]),
 
+  /**
+   * The daily "plan your day" email for anyone outside a challenge: one row
+   * per user, made switched on the first time they open the app (`touch`).
+   * Rules in `_shared/personalReminders.ts`; feature record
+   * docs/features/2026-12-19-personal-reminders.md.
+   */
+  reminderSettings: defineTable({
+    userId: v.string(),
+    enabled: v.boolean(),
+    /** "HH:MM", used until enough planned days show the usual time. */
+    fallbackTime: v.string(),
+    /** IANA zone of the device that last opened the app. */
+    timezone: v.string(),
+    /** Last app open, refreshed at most hourly; nobody unseen for 14 days is emailed. */
+    lastSeenAt: v.number(),
+    /** First-task stamps, one per date, the newest 14 only. */
+    plannedAt: v.array(v.object({ date: v.string(), at: v.number() })),
+    /** The local date already dealt with by the sweep (sent, planned or covered by a challenge). */
+    handledDate: v.optional(v.string()),
+    /** Random; the email's "switch off" link carries it, so no sign-in is needed. */
+    unsubscribeToken: v.optional(v.string()),
+  })
+    .index("by_user", ["userId"])
+    .index("by_enabled", ["enabled"])
+    .index("by_unsubscribeToken", ["unsubscribeToken"]),
+
   userSettings: defineTable({
     userId: v.string(),
     habitDefinitions: v.optional(v.array(v.any())),
