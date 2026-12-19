@@ -1,11 +1,13 @@
 /**
  * pages/CalendarSyncPage.tsx
  *
- * Google Calendar connection.
+ * Google Calendar: your day, and the connection.
+ *  - Your day: the chosen calendar's events, one day at a time (read-only).
+ *    This is the only place the planner shows events; Today stays one list.
  *  - Connect / disconnect a Google account (OAuth via Convex actions)
- *  - Pick which calendar Today reads and Schedule writes into (default: primary)
+ *  - Pick which calendar this page reads and Schedule writes into (default: primary)
  *
- * There is nothing to "sync" by hand: Today reads the calendar live, Schedule
+ * There is nothing to "sync" by hand: this page reads the calendar live, Schedule
  * writes an event, and finished focus blocks go to a "Deepblock log" calendar.
  * The integration lives in `convex/calendar.ts`, driven through
  * `src/services/calendarSyncService.ts`.
@@ -17,7 +19,10 @@ import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { AppChrome } from "../components/layout/AppChrome";
 import { MobileTabBar } from "../components/planner/MobileTabBar";
+import { CalendarTimeline } from "../components/planner/CalendarTimeline";
 import { useAuth } from "../contexts/AuthContext";
+import { useCalendarDay } from "../hooks/useCalendarDay";
+import { addDays, todayIso } from "../domain/dateUtils";
 import {
   type CalendarListItem,
   startGoogleOAuth,
@@ -29,6 +34,61 @@ import {
 } from "../services/calendarSyncService";
 
 type Banner = { kind: "ok" | "error" | "info"; text: string } | null;
+
+const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+
+function dayLabel(date: string, today: string): string {
+  if (date === today) return "Today";
+  if (date === addDays(today, 1)) return "Tomorrow";
+  if (date === addDays(today, -1)) return "Yesterday";
+  return dayFmt.format(new Date(`${date}T12:00:00`));
+}
+
+const navButton =
+  "touch-target-coarse rounded-lg px-3 py-1.5 text-xs font-bold text-share-onSurfaceVariant hover:bg-share-surfaceContainerHigh hover:text-share-onSurface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-share-onBg";
+
+/** One day of the chosen calendar, read-only, with a step back and forward. */
+function CalendarDayView() {
+  const [today, setToday] = useState(todayIso);
+  const [date, setDate] = useState(today);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNow(Date.now());
+      setToday(todayIso());
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const day = useCalendarDay(date);
+  const label = dayLabel(date, today);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-base font-bold text-share-onSurface">Your day</h2>
+        <div className="flex items-center gap-1" role="group" aria-label="Choose a day">
+          <button type="button" className={navButton} onClick={() => setDate((d) => addDays(d, -1))} aria-label="Previous day">
+            ←
+          </button>
+          <button type="button" className={navButton} onClick={() => setDate(today)} disabled={date === today}>
+            Today
+          </button>
+          <button type="button" className={navButton} onClick={() => setDate((d) => addDays(d, 1))} aria-label="Next day">
+            →
+          </button>
+        </div>
+      </div>
+      {day.status === "reconnect" ? (
+        <p className="text-sm text-share-onSurfaceVariant">
+          Google Calendar access has expired. Reconnect below to see your day.
+        </p>
+      ) : (
+        <CalendarTimeline status={day.status} events={day.events} isToday={date === today} now={now} wholeDay title={label} />
+      )}
+    </div>
+  );
+}
 
 export function CalendarSyncPage() {
   const { user, loading } = useAuth();
@@ -131,8 +191,8 @@ export function CalendarSyncPage() {
             Google Calendar
           </h1>
           <p className="mt-1 text-sm text-share-onSurfaceVariant">
-            Your calendar is the schedule. Today shows its events beside your tasks,
-            every task you add appears there as a Google Task with a checkbox,{" "}
+            Your calendar is the schedule. See your day here; every task you add
+            appears in Google as a Google Task with a checkbox,{" "}
             <span className="font-semibold">Schedule</span> puts a task into the next free
             slot with a reminder, and finished focus blocks are logged to a separate{" "}
             <span className="font-semibold">Deepblock log</span> calendar.
@@ -191,6 +251,9 @@ export function CalendarSyncPage() {
         ) : (
           /* ── Connected ───────────────────────────────────────────────── */
           <div className="space-y-5">
+            {/* Keyed on the calendar, so picking another one loads its events at once. */}
+            <CalendarDayView key={selectedCalendarId ?? "primary"} />
+
             {/* Connection card */}
             <div className="rounded-2xl border border-share-outlineVariant/50 bg-share-surfaceContainerHigh p-6">
               <div className="flex items-center justify-between gap-4">

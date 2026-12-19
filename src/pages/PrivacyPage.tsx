@@ -69,7 +69,7 @@ export function PrivacyPage() {
             <h2>Google user data</h2>
             <p>If you connect Google Calendar, Deepblock uses that access only to:</p>
             <ul>
-              <li><strong className="text-share-onSurface">Read</strong> the events of the calendar you chose (your primary calendar unless you pick another) to show them beside your tasks. Events are not stored on our servers; the app keeps a short-lived copy on your device so it loads quickly.</li>
+              <li><strong className="text-share-onSurface">Read</strong> the events of the calendar you chose (your primary calendar unless you pick another) to show your day on the Calendar page. Events are not stored on our servers; the app keeps a short-lived copy on your device so it loads quickly.</li>
               <li><strong className="text-share-onSurface">Read free/busy</strong> times when you ask it to find a slot for a task.</li>
               <li><strong className="text-share-onSurface">Create, move or delete</strong> an event when you schedule, reschedule or unschedule a task, with a reminder.</li>
               <li><strong className="text-share-onSurface">Create one calendar</strong> named &ldquo;Deepblock log&rdquo; and add an event for each focus block you finish on the timer.</li>

@@ -1,8 +1,9 @@
 /**
  * hooks/useCalendarDay.ts
  *
- * The selected day as Google Calendar sees it — read-only, for the timeline
- * beside the task list.
+ * A day as Google Calendar sees it — read-only, for the timeline on the
+ * Calendar page. Today no longer shows events; it needs only the connection
+ * (`useCalendarConnection`), so it fetches none.
  *
  * "Connect once and forget" means there is no sync button: events load when
  * the day opens, again whenever the app comes back to the foreground, and
@@ -61,11 +62,17 @@ function writeCache(date: string, events: CalendarEvent[]) {
   }
 }
 
-export function useCalendarDay(date: string) {
+/** Whether Google is connected, and with Tasks access. No events are fetched. */
+export function useCalendarConnection() {
   const { user } = useAuth()
   const status = useQuery(api.calendar.connectionStatus, user ? {} : "skip")
   const connected = status?.connected === true
   const tasksEnabled = status?.connected === true && status.tasksEnabled === true
+  return { user, status, connected, tasksEnabled }
+}
+
+export function useCalendarDay(date: string) {
+  const { user, status, connected, tasksEnabled } = useCalendarConnection()
 
   const [events, setEvents] = useState<CalendarEvent[]>(() => readCache()[date]?.events ?? [])
   const [loadState, setLoadState] = useState<"idle" | "ready" | "error" | "reconnect">("idle")

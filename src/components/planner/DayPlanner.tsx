@@ -1,8 +1,7 @@
 /**
  * components/planner/DayPlanner.tsx
  *
- * Today: the calendar's day and one priority list (Top 3, High, Medium,
- * Low) — plus the focus
+ * Today: one priority list (Top 3, High, Medium, Low) — plus the focus
  * timer and habits beside it on a wide screen, or behind the tab bar on a
  * phone.
  *
@@ -11,7 +10,8 @@
  * the calendar (with a reminder), and work done gets recorded by the timer and
  * copied to the "Deepblock log" calendar. What stays here is what a calendar
  * cannot do: a short list of what matters, and an honest record of the hours
- * that actually went into it.
+ * that actually went into it. The day's events are on the Calendar page
+ * (/calendar), not here, so Today stays one list.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -57,7 +57,7 @@ import { useTaskHandlers } from "../../hooks/useTaskHandlers";
 import { useTouchReorder } from "../../hooks/useTouchReorder";
 import { useCoarsePointer } from "../../hooks/useCoarsePointer";
 import { useStuck } from "../../hooks/useStuck";
-import { useCalendarDay } from "../../hooks/useCalendarDay";
+import { useCalendarConnection } from "../../hooks/useCalendarDay";
 import { useWorkLog } from "../../hooks/useWorkLog";
 import { useTaskSync } from "../../hooks/useTaskSync";
 import { useChallenges } from "../../hooks/useChallenges";
@@ -76,7 +76,6 @@ import { CompletionClaimPrompt } from "./CompletionClaimPrompt";
 import { DayHeader } from "./DayHeader";
 import { SectionColumn } from "./SectionColumn";
 import { PriorityList } from "./PriorityList";
-import { CalendarTimeline } from "./CalendarTimeline";
 import { ScheduleSheet, type ScheduleRequest } from "./ScheduleSheet";
 import { AwayBlockClaim } from "./AwayBlockClaim";
 import { SidebarCard } from "./SidebarCard";
@@ -151,14 +150,16 @@ export function DayPlanner() {
     if (tabParam === "focus" || tabParam === "habits" || tabParam === "today") setMobileTab(tabParam);
   }
 
-  // A minute tick, so "Now" on the timeline moves without a reload.
+  // A minute tick, so the challenge countdowns move without a reload.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(id);
   }, []);
 
-  const calendar = useCalendarDay(selectedDay);
+  // Today shows no calendar (it lives on /calendar); it only needs to know
+  // whether Google is connected, for scheduling, the work log and task sync.
+  const calendar = useCalendarConnection();
   useWorkLog(appState, calendar.connected);
 
   const dayState = useMemo(() => getOrCreateDay(appState, selectedDay), [appState, selectedDay]);
@@ -204,7 +205,7 @@ export function DayPlanner() {
 
   // The day's tasks as Google Tasks, both ways. Off while hydrating: a
   // half-loaded day is not the day, and must not be mirrored as if it were.
-  useTaskSync({
+  const taskSync = useTaskSync({
     date: selectedDay,
     tasks: dayState.tasks,
     enabled: calendar.tasksEnabled && !isHydrating,
@@ -629,24 +630,22 @@ export function DayPlanner() {
           startTime: req.startTime,
         });
         handleUpdateTask(task.id, { scheduledAt: slot.startTime, durationMinutes: req.durationMinutes });
-        calendar.refresh();
         return;
       }
       if (!req.startTime) throw new Error("Pick a time first.");
       handleUpdateTask(task.id, { scheduledAt: req.startTime, durationMinutes: req.durationMinutes });
     },
-    [calendar, selectedDay, handleUpdateTask],
+    [calendar.connected, selectedDay, handleUpdateTask],
   );
 
   const handleUnschedule = useCallback(
     async (task: Task) => {
       if (calendar.connected) {
         await unscheduleTaskFromCalendar({ taskId: task.id, taskDate: selectedDay });
-        calendar.refresh();
       }
       handleUpdateTask(task.id, { scheduledAt: undefined });
     },
-    [calendar, selectedDay, handleUpdateTask],
+    [calendar.connected, selectedDay, handleUpdateTask],
   );
 
   // ── Progress sheet ────────────────────────────────────────────────────────
@@ -779,17 +778,24 @@ export function DayPlanner() {
             </ErrorBoundary>
           )}
 
-          <ErrorBoundary fallback={null} resetKeys={[selectedDay]}>
-            <CalendarTimeline status={calendar.status} events={calendar.events} isToday={isToday} now={now} />
-          </ErrorBoundary>
-
-          {calendar.status === "ready" && !calendar.tasksEnabled && (
+          {calendar.connected && !calendar.tasksEnabled && (
             <p className="text-xs text-share-onSurfaceVariant">
               Your tasks are not on Google Calendar yet.{" "}
               <Link to="/calendar" className="font-semibold text-share-primary hover:underline">
                 Reconnect Google
               </Link>{" "}
               once to add Google Tasks, and ticks will follow both ways.
+            </p>
+          )}
+
+          {/* With no calendar card on Today, this is where an expired Google
+              connection shows: task sync is what notices it. */}
+          {taskSync.status === "reconnect" && (
+            <p className="text-xs text-share-onSurfaceVariant">
+              Google access has expired, so tasks are not syncing.{" "}
+              <Link to="/calendar" className="font-semibold text-share-primary hover:underline">
+                Reconnect Google
+              </Link>
             </p>
           )}
 
