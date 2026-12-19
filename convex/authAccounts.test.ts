@@ -301,3 +301,87 @@ describe('forgot password', () => {
     expect(RESET_BUSY_MESSAGE).toMatch(/Try again in an hour/)
   })
 })
+
+describe('password hashing (fix/password-hash-timeout)', () => {
+  const secretOf = (t: T) =>
+    t.run(async (ctx) => (await ctx.db.query('authAccounts').collect()).find((a) => a.provider === 'password')?.secret)
+  const signIn = (t: T, email: string, password: string) =>
+    t.action(api.auth.signIn, { provider: 'password', params: { flow: 'signIn', email, password } })
+
+  test('the native check agrees with lucia on an old Scrypt hash', async () => {
+    const t = convexTest(schema, modules)
+    const hash = await new Scrypt().hash('old-password-1')
+    expect(await t.action(internal.passwordLegacy.verifyLegacyScrypt, { password: 'old-password-1', hash })).toBe(true)
+    expect(await t.action(internal.passwordLegacy.verifyLegacyScrypt, { password: 'old-password-2', hash })).toBe(false)
+    expect(await t.action(internal.passwordLegacy.verifyLegacyScrypt, { password: 'x', hash: DISABLED_PASSWORD_SECRET })).toBe(false)
+  })
+
+  test('a new account is stored with PBKDF2 and signs in', async () => {
+    const t = convexTest(schema, modules)
+    const up = await t.action(api.auth.signIn, {
+      provider: 'password',
+      params: { flow: 'signUp', email: 'new@example.com', password: 'long-enough-1' },
+    })
+    expect(up.tokens).toBeTruthy()
+    expect((await secretOf(t))?.startsWith('pbkdf2_sha256$')).toBe(true)
+    expect((await signIn(t, 'new@example.com', 'long-enough-1')).tokens).toBeTruthy()
+  })
+
+  test('an old Scrypt password still signs in, and is re-hashed with PBKDF2', async () => {
+    const t = convexTest(schema, modules)
+    await passwordUser(t, 'kin@example.com', 'old-password-1')
+    expect((await signIn(t, 'kin@example.com', 'old-password-1')).tokens).toBeTruthy()
+    expect((await secretOf(t))?.startsWith('pbkdf2_sha256$')).toBe(true)
+    expect((await signIn(t, 'kin@example.com', 'old-password-1')).tokens).toBeTruthy()
+  })
+
+  test('the refusal: a wrong password on an old hash changes nothing and is counted', async () => {
+    const t = convexTest(schema, modules)
+    await passwordUser(t, 'kin@example.com', 'old-password-1')
+    const before = await secretOf(t)
+    await expect(signIn(t, 'kin@example.com', 'wrong-password-1')).rejects.toThrow()
+    expect(await secretOf(t)).toBe(before)
+    const limits = await t.run((ctx) => ctx.db.query('authRateLimits').collect())
+    expect(limits).toHaveLength(1)
+    // One wrong guess costs one attempt, not two.
+    expect(limits[0].attemptsLeft).toBeGreaterThan(8.5)
+    expect(limits[0].attemptsLeft).toBeLessThanOrEqual(9.01)
+  })
+
+  test('the refusal: a burst of parallel guesses on an old hash gets no more than the attempts left', async () => {
+    const t = convexTest(schema, modules)
+    const { accountId } = await passwordUser(t, 'kin@example.com', 'old-password-1')
+    await t.run((ctx) =>
+      ctx.db.insert('authRateLimits', { identifier: accountId, attemptsLeft: 2, lastAttemptTime: Date.now() }),
+    )
+    const reserved = await Promise.all(
+      Array.from({ length: 6 }, () => t.mutation(internal.passwordUpgrade.reserveLegacyAttempt, { accountId })),
+    )
+    expect(reserved.filter(Boolean)).toHaveLength(2)
+  })
+
+  test('the refusal: while locked out, even the right old password neither signs in nor is re-hashed', async () => {
+    const t = convexTest(schema, modules)
+    const { accountId } = await passwordUser(t, 'kin@example.com', 'old-password-1')
+    await t.run((ctx) =>
+      ctx.db.insert('authRateLimits', { identifier: accountId, attemptsLeft: 0, lastAttemptTime: Date.now() }),
+    )
+    const before = await secretOf(t)
+    await expect(signIn(t, 'kin@example.com', 'old-password-1')).rejects.toThrow()
+    expect(await secretOf(t)).toBe(before)
+  })
+
+  test('the refusal: a Google-claimed account (disabled marker) never signs in by password', async () => {
+    const t = convexTest(schema, modules)
+    await t.run(async (ctx) => {
+      const userId = await ctx.db.insert('users', { email: 'g@example.com' })
+      await ctx.db.insert('authAccounts', {
+        userId,
+        provider: 'password',
+        providerAccountId: 'g@example.com',
+        secret: DISABLED_PASSWORD_SECRET,
+      })
+    })
+    await expect(signIn(t, 'g@example.com', DISABLED_PASSWORD_SECRET)).rejects.toThrow()
+  })
+})

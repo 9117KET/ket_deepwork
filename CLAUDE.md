@@ -28,6 +28,15 @@ retyped; ninety minutes you actually sat and worked cannot be recovered once the
 record is gone. Rules live in `src/domain/workSafety.ts` with unit tests
 alongside; behaviour is pinned by `e2e/work-safety.spec.ts`.
 
+## Passwords
+
+Passwords are hashed with PBKDF2-SHA256 (600,000 iterations, `convex/_shared/passwordHash.ts`),
+not the Convex Auth default Scrypt: the library checks passwords inside a 1-second mutation and
+pure-JS Scrypt took 14.5 s on the Convex runtime (19 Dec 2026). An account still holding an old
+Scrypt hash is checked natively in the sign-in action (`convex/passwordLegacy.ts`) and re-hashed
+on a match, never while locked out (`convex/passwordUpgrade.ts`). Never move password work back
+into pure JavaScript inside a mutation. Record: `docs/features/2026-12-19-password-hash-timeout.md`.
+
 ## Design
 
 `docs/design/` holds the mobile and desktop redesign source (one `.dc.html` per
