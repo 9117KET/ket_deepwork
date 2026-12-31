@@ -3,10 +3,10 @@
 Everything needed to invite people into a group challenge: the timeline, the status video
 script, the reply to each DM, and the WhatsApp group rules. Written 19 Dec 2026 for a season
 from Monday 4 January to 30 June 2027 (178 days). Reuse it for any later season: change the
-dates and the deadlines.
+dates and the deadlines. Revised 31 Dec 2026: later video date, optional check-in, link handling.
 
-The texts assume the app's defaults: plan by 10:00, check in by 23:59, warning after one missed
-day, dropped after three in a row (`convex/_shared/challengeInactivity.ts`), at most 8 members
+The texts assume the app's rules: plan by 10:00 with at least one task on the day, an optional
+check-in by 23:59, a missed day is one with neither, warning after one missed day, dropped after three in a row (`convex/_shared/challengeInactivity.ts`), at most 8 members
 per challenge (`convex/_shared/challengeGroup.ts`), one seat per invite link, links valid 7 days
 (`convex/challenges.ts`). If any of those change, update the texts below.
 
@@ -27,14 +27,18 @@ Decided with the owner on 19 Dec 2026.
 |---|---|
 | 20 to 22 Dec | Invite 2 or 3 close friends into a test challenge until 31 Dec, one link each |
 | 23 to 27 Dec | Use it daily, note anything confusing, fix what turns up |
-| 28 or 29 Dec | Record and post the status video ("DM me, we start Monday 4 January") |
-| 29 Dec to 2 Jan | Reply to each DM with that person's own link; create the WhatsApp group, pin the rules |
-| 2 to 3 Jan | Everyone signs up, joins, writes their goals |
-| 4 Jan to 30 Jun | The challenge runs |
+| 31 Dec or 1 Jan | Record and post the status video ("DM me, we start Monday 4 January") |
+| 1 to 3 Jan | Reply to each DM with that person's own link; create the WhatsApp group, pin the rules |
+| By Sun 3 Jan, evening | Everyone signs up, joins, writes their goals |
+| 4 Jan to 30 Jun | The challenge runs. Someone can still join late: their join day never counts as missed |
 
 ### Before posting
 
-- [ ] Create the challenge: 4 Jan to 30 Jun 2027, plan by 10:00, check in by 23:59.
+- [ ] Sign up once on the live site with a new email address, sign out, sign in again.
+- [ ] Create the challenge: "With others", length "Custom", 4 Jan to 30 Jun 2027, plan by 10:00,
+      check in by 23:59. On step 2 open "Advanced" and type your real name: otherwise invitees see
+      the front of your email address, and it can't be changed later.
+- [ ] Write your own goals with care: everyone who opens an invite link sees them.
 - [ ] More than 7 yes answers: open a second challenge with the same dates and its own group.
 - [ ] Google sign-in names the app "nautical-wolf-453.convex.site", not Deepblock. Say email
       sign-up works too, or fix it with an own domain (owner's call).
@@ -51,9 +55,8 @@ into it."
 take. Below them go my High, Medium and Low tasks. Then I tick them off through the day."
 
 **[Show the challenge page: your row and a partner's row]**
-"I'm starting a challenge from Monday 4 January to the end of June. Twice a day, two simple
-acts. By 10 in the morning, lock in your plan. Before midnight, check in on how the day went.
-The group sees who showed up and how much got done. Nobody sees your private tasks."
+"I'm starting a challenge from Monday 4 January to the end of June. One simple act a day: by 10
+in the morning, lock in your plan. In the evening you can check in on how the day went. The group sees who showed up and how much got done. Nobody sees your private tasks."
 
 **[Back to face]**
 "We'll have a WhatsApp group to keep each other going, share wins, and share what's hard.
@@ -63,13 +66,13 @@ Groups are small, eight people at most, so it stays personal."
 the point is to show up."
 
 **[Close]**
-"If you want in, DM me 'IN' before 2 January. I'll send you your own link. Let's make the first
+"If you want in, DM me 'IN' by Sunday 3 January. I'll send you your own link. Let's make the first
 half of 2027 the most focused six months we've had."
 
 **On-screen caption:** *Starts Mon 4 Jan · runs to 30 June · DM me "IN"*
 
 Filming: portrait, shots under 10 seconds, the real Today screen. Hide private tasks first, or
-mark them "Hide from partner".
+mark them "Hide from partner". Film your own row, or ask before showing someone else's.
 
 ## DM reply (sent with that person's own link)
 
@@ -77,7 +80,7 @@ mark them "Hide from partner".
 >
 > Here's how to join:
 > 1. Open this link: **[your invite link]**
-> 2. Sign up with your email (Google sign-in works too, but the Google screen shows a strange
+> 2. Tap "New here? Create an account" and sign up with your email (Google sign-in works too, but the Google screen shows a strange
 >    web address rather than "Deepblock", that's normal)
 > 3. Write 1 to 3 goals for the next six months, plus anything you want to stop doing
 > 4. Tap "Join challenge"
@@ -87,13 +90,14 @@ mark them "Hide from partner".
 >
 > How it works from Monday 4 Jan:
 > • By 10:00 → lock in today's plan (Top 3 plus your other tasks, with how long each takes)
-> • Before midnight → check in
+> • In the evening → check in if you like, to note how it went
 > • Miss 3 days in a row and you're dropped (you can rejoin)
 >
 > I'll add you to the WhatsApp group once you've joined. Any questions, just ask!
 
-Send DMs one at a time: a fresh link appears on the challenge page only once the previous person
-has joined.
+Send DMs one at a time: a challenge has one open link, and a fresh one appears on its page only
+once the previous person has joined. If someone is slow, don't wait: send the same link to the
+next person. Whoever joins first gets the seat, and the other one gets a fresh link from you.
 
 ## WhatsApp group rules (to pin)
 
@@ -102,7 +106,7 @@ has joined.
 
 *The daily rhythm*
 1️⃣ *By 10:00:* open the app and *lock in today's plan*: your Top 3, then High, Medium and Low, each with how long it will take.
-2️⃣ *Before midnight:* *check in*: tick what you did and mark your goals.
+2️⃣ *In the evening (optional):* *check in*: tick what you did and mark your goals.
 
 That's it. About 5 minutes a day.
 

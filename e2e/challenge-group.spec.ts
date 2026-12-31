@@ -224,3 +224,17 @@ test.describe('reopen (fixture)', () => {
     await expect(page.getByText('everyone left')).toBeVisible()
   })
 })
+
+test('a link someone has used is not offered to the next person', async ({ page }) => {
+  await harness(page, 'invite')
+  await page.getByRole('button', { name: 'Invite someone' }).click()
+  await page.getByRole('button', { name: 'Create invite link' }).click()
+  await expect(page.getByText('invite=link-1')).toBeVisible()
+  // The first friend joins: the live query stops carrying the link.
+  await page.evaluate(() => window.setInvite?.(null))
+  await expect(page.getByText('invite=link-1')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Create invite link' })).toBeVisible()
+  // The next open link shows up without a reload.
+  await page.evaluate(() => window.setInvite?.('link-2'))
+  await expect(page.getByText('invite=link-2')).toBeVisible()
+})

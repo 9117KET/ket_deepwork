@@ -11,6 +11,8 @@
  * - `two`: two people, as before groups.
  * - `group`: five people (you and four others), a closed stretch, a warning
  *   on the third member, a reopen stamp, you the creator.
+ * - `invite`: two people, no open link. `createInvite` is answered here with
+ *   `link-1`, and `window.setInvite(token | null)` plays the live query's update.
  * - `full`: eight people, no seats left.
  * - `ended-past`: ended, you the creator, the end date already passed.
  * - `ended-ahead`: ended early, you the creator, the end date still ahead.
@@ -24,8 +26,9 @@ import '../../src/index.css'
 import { ChallengeDetail } from '../../src/components/challenge/ChallengeDetail'
 import { challengeProgress, type ChallengeSummary } from '../../src/domain/challenge'
 import { addDays, todayIso } from '../../src/domain/dateUtils'
+import { convex } from '../../src/lib/convex'
 
-type Case = 'two' | 'group' | 'full' | 'ended-past' | 'ended-ahead' | 'ended-member'
+type Case = 'two' | 'invite' | 'group' | 'full' | 'ended-past' | 'ended-ahead' | 'ended-member'
 
 const params = new URLSearchParams(window.location.search)
 const which = (params.get('case') ?? 'group') as Case
@@ -75,7 +78,7 @@ function dayView(date: string, plan: boolean, checkin: boolean) {
 }
 
 function build(c: Case) {
-  const otherCount = c === 'two' ? 1 : c === 'full' ? 7 : c.startsWith('ended') ? 2 : 4
+  const otherCount = c === 'two' || c === 'invite' ? 1 : c === 'full' ? 7 : c.startsWith('ended') ? 2 : 4
   const ended = c.startsWith('ended')
   const iAmCreator = c !== 'ended-member'
   const startDate = addDays(today, -20)
@@ -138,18 +141,41 @@ function build(c: Case) {
 
 const { detail, history } = build(which)
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <MemoryRouter>
-      <div className="min-h-dvh bg-share-bg px-4 py-6 text-share-onSurface">
-        {/* The fixture stands in for the server's shapes; the casts keep the harness out of the app's types. */}
-        <ChallengeDetail
-          detail={detail as unknown as Parameters<typeof ChallengeDetail>[0]['detail']}
-          history={history as unknown as Parameters<typeof ChallengeDetail>[0]['history']}
-          summary={summary}
-          activeCount={1}
-        />
-      </div>
-    </MemoryRouter>
-  </StrictMode>,
-)
+declare global {
+  interface Window {
+    setInvite?: (token: string | null) => void
+  }
+}
+
+const root = createRoot(document.getElementById('root')!)
+
+/** Draws the dashboard with this open link, as the live query would report it. */
+function draw(invite: string | null) {
+  const live = { ...detail, info: { ...detail.info, invite: invite ? { token: invite, expiresAt: at(addDays(today, 7), 12) } : null } }
+  root.render(
+    <StrictMode>
+      <MemoryRouter>
+        <div className="min-h-dvh bg-share-bg px-4 py-6 text-share-onSurface">
+          {/* The fixture stands in for the server's shapes; the casts keep the harness out of the app's types. */}
+          <ChallengeDetail
+            detail={live as unknown as Parameters<typeof ChallengeDetail>[0]['detail']}
+            history={history as unknown as Parameters<typeof ChallengeDetail>[0]['history']}
+            summary={summary}
+            activeCount={1}
+          />
+        </div>
+      </MemoryRouter>
+    </StrictMode>,
+  )
+}
+
+if (which === 'invite') {
+  window.setInvite = draw
+  // Nothing reaches a backend: the one write this case makes is answered here.
+  convex.mutation = (async () => {
+    draw('link-1')
+    return { token: 'link-1', expiresAt: at(addDays(today, 7), 12) }
+  }) as unknown as typeof convex.mutation
+}
+
+draw(null)
