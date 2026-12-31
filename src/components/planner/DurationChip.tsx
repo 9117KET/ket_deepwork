@@ -15,6 +15,11 @@
  *    schedule sheet offers), with a stored off-ladder value kept in order;
  *  - Clear, when a length is set.
  *
+ * With a finger it does not focus the text field on open: that would raise
+ * the keyboard over the popover itself. The keyboard is dropped, the pills
+ * are the quick way, and the popover is placed inside the visual viewport,
+ * so it stays above the keyboard when the field is tapped.
+ *
  * It closes after a choice, on Escape (no change) and on a click or focus
  * outside. Leaving by a click outside keeps a valid typed length rather than
  * dropping it (HIG › Popovers: save work when a nonmodal popover closes
@@ -31,7 +36,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, RefObject, SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { durationOptions, parseDurationInput } from '../../domain/durations'
+import { placePopover } from '../../domain/popoverPlacement'
 import { formatMinutes } from '../../domain/taskProgress'
+import { coarsePointerQuery, readCoarse } from '../../hooks/useCoarsePointer'
 import { ErrorLine } from '../ui/Notices'
 
 interface DurationChipProps {
@@ -60,9 +67,6 @@ function focusablesIn(root: ParentNode): HTMLElement[] {
 function typedLength(draft: string): number | null {
   return draft.trim() ? parseDurationInput(draft) : null
 }
-
-const GAP_PX = 6
-const EDGE_PX = 8
 
 export function DurationChip({ value, onChange, className, label = 'How long', size = 'row', returnFocusTo }: DurationChipProps) {
   const [open, setOpen] = useState(false)
@@ -149,19 +153,21 @@ function DurationPopover({ anchor, value, onChoose, onDismiss }: DurationPopover
   })
 
   // Anchored under the chip (above it when there is no room below), kept
-  // inside the viewport. Written straight to the panel's style: it follows
-  // scrolling and resizing without a re-render per frame.
+  // inside the part of the page that can be seen: the visual viewport, so
+  // the on-screen keyboard never covers it (`placePopover`). Written straight
+  // to the panel's style: it follows scrolling, resizing and the keyboard
+  // coming and going without a re-render per frame.
   useLayoutEffect(() => {
+    const vv = window.visualViewport
     const place = () => {
       const chip = anchor.current
       const panel = panelRef.current
       if (!chip || !panel) return
       const r = chip.getBoundingClientRect()
-      const w = panel.offsetWidth
-      const h = panel.offsetHeight
-      let top = r.bottom + GAP_PX
-      if (top + h > window.innerHeight - EDGE_PX && r.top - GAP_PX - h >= EDGE_PX) top = r.top - GAP_PX - h
-      const left = Math.min(Math.max(EDGE_PX, r.right - w), window.innerWidth - w - EDGE_PX)
+      const view = vv
+        ? { top: vv.offsetTop, left: vv.offsetLeft, width: vv.width, height: vv.height }
+        : { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight }
+      const { top, left } = placePopover(r, { width: panel.offsetWidth, height: panel.offsetHeight }, view)
       panel.style.top = `${top}px`
       panel.style.left = `${left}px`
       panel.style.visibility = 'visible'
@@ -169,15 +175,30 @@ function DurationPopover({ anchor, value, onChoose, onDismiss }: DurationPopover
     place()
     window.addEventListener('resize', place)
     window.addEventListener('scroll', place, true)
+    vv?.addEventListener('resize', place)
+    vv?.addEventListener('scroll', place)
     return () => {
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
+      vv?.removeEventListener('resize', place)
+      vv?.removeEventListener('scroll', place)
     }
   }, [anchor])
 
   useEffect(() => {
-    inputRef.current?.focus()
-    inputRef.current?.select()
+    if (readCoarse(coarsePointerQuery())) {
+      // A finger: the pills are the quick way, and focusing the text field
+      // would raise the keyboard over the very popover it belongs to. Drop
+      // the keyboard instead (a field such as the add field may hold it) and
+      // rest focus on the panel, so Escape and a screen reader still land
+      // here. Tapping the field brings the keyboard back on purpose.
+      const active = document.activeElement
+      if (active instanceof HTMLElement && active !== document.body) active.blur()
+      panelRef.current?.focus({ preventScroll: true })
+    } else {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }
     const typed = () => typedLength(draftRef.current)
     const isInside = (node: EventTarget | null) =>
       node instanceof Node && (panelRef.current?.contains(node) || anchor.current?.contains(node))
@@ -221,6 +242,7 @@ function DurationPopover({ anchor, value, onChoose, onDismiss }: DurationPopover
     <div
       ref={panelRef}
       role="dialog"
+      tabIndex={-1}
       aria-label="How long"
       onKeyDown={(event) => {
         event.stopPropagation()
@@ -256,7 +278,7 @@ function DurationPopover({ anchor, value, onChoose, onDismiss }: DurationPopover
       onContextMenu={contain}
       // Its own Set form must not submit the add field it may sit in.
       onSubmit={contain}
-      className="invisible fixed left-0 top-0 z-[75] w-64 rounded-xl border border-share-outlineVariant/50 bg-share-surfaceContainerHigh p-3 shadow-xl shadow-black/30"
+      className="invisible fixed left-0 top-0 z-[75] w-64 focus:outline-none rounded-xl border border-share-outlineVariant/50 bg-share-surfaceContainerHigh p-3 shadow-xl shadow-black/30"
     >
       <form onSubmit={submit} className="flex items-center gap-2">
         <input
