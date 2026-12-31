@@ -143,7 +143,6 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
   const [nudgingKey, setNudgingKey] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [inviteToken, setInviteToken] = useState<string | null>(null)
   const [inviteOpen, setInviteOpen] = useState(false)
 
   // Every other member in join order; the first is the two-person `partner`.
@@ -215,7 +214,8 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
     return nudgeAvailability({ nowMs: now, times: timesFor(o.member.key, i), partnerOwes: owes })
   }
 
-  const token = inviteToken ?? info.invite?.token ?? null
+  // Only the live query's open link: a copy kept here would outlive the friend who used it.
+  const token = info.invite?.token ?? null
   // Each warning belongs on the warned member's row; one about you, or about someone no longer listed, is the banner.
   const rowWarnings = new Map<string, string>()
   let bannerWarning: ChallengeWarningView | null = null
@@ -287,7 +287,6 @@ export function ChallengeDetail({ detail, history, summary, activeCount }: Chall
     if (!link) {
       try {
         const created = await createInvite(challenge.id)
-        setInviteToken(created.token)
         link = inviteUrl(created.token)
       } catch (e) {
         setError(challengeErrorMessage(e))
